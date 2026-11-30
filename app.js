@@ -173,7 +173,8 @@ function runView(p) {
   shell(p.id + "/run", `<h2>${esc(p.name)}</h2><div class="card"><div class="row">
     ${(p.inputs || [{ id: "file", label: p.input }]).map(i => `<label style="flex:1 1 100%">${esc(i.label)}<input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}></label>`).join("")}
     <label>정산 날짜<input type="date" id="date" value="${today}"></label><button id="go">변환하기</button></div>
-    <p class="mut" style="margin:12px 0 0">파일은 이 컴퓨터의 브라우저에서만 처리되며 서버로 전송되지 않습니다.</p></div><div id="res">${prev ? prev.html : ""}</div>${p.dashboard ? "" : `<div id="dash"></div>`}`);
+    <p class="mut" style="margin:12px 0 0">파일은 이 컴퓨터의 브라우저에서만 처리되며 서버로 전송되지 않습니다.</p></div><div id="res">${prev ? prev.html : ""}</div><div id="meta" class="metawrap"></div>${p.dashboard ? "" : `<div id="dash"></div>`}`);
+  metaPanel(p);
   if (prev) { bindDownload(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
   $("#go").onclick = async () => {
     const specs = p.inputs || [{ id: "file", required: true }], date = $("#date").value.replace(/-/g, "");
@@ -219,11 +220,51 @@ function runView(p) {
         ${r.notes.length ? `<h4 class="err">확인 필요</h4>` + r.notes.map(n => `<div>${esc(n)}</div>`).join("") : ""}
         ${(r.warns || []).length ? `<h4 class="err">경고 ${r.warns.length}건</h4><table>` + r.warns.map(w => `<tr><td style="white-space:normal;word-break:break-all">${esc(w.text)}</td><td style="white-space:nowrap;width:1%"><a class="btn sm" href="#/${p.id}/t/${w.ns}?new=${encodeURIComponent(w.key)}">${esc(w.label || "수정")}</a></td></tr>`).join("") + `</table>` : ""}
         <div id="errbox"></div></div>`;
+      recordRun(p, date, specs.flatMap(i => [...$("#in_" + i.id).files].map(f => f.name)), r.out.length, r.errors.length);
       last = { pid: p.id, html, out, name, dashDate, errors: r.errors, done: {}, onlyOpen: false }; $("#res").innerHTML = html; bindDownload(last); renderErrs(p); toast("");
       if (dashDate) await showDash(p, dashDate); else if ($("#dash")) $("#dash").replaceChildren();
     } catch (e) { toast("변환 실패: " + (e.message || e), true); }
     $("#go").disabled = false;
   };
+}
+// ---------- 작업 기록 + 메모 (프로그램별, ns: <id>/_meta) ----------
+const fmtD = d => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+const fmtT = iso => { const t = new Date(iso); return isNaN(t) ? "" : `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`; };
+const dow = d => "일월화수목금토"[new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)).getDay()];
+async function recordRun(p, date, files, n, errCount) {   // 변환 성공 시 최근 작업 기록(최대 10건) 저장
+  try {
+    const cur = (await fetchNs(`${p.id}/_meta`)).find(r => r.k === "runs");
+    let runs = cur ? cur.v : [];
+    const now = Date.now(), top = runs[0];
+    if (top && top.d === date && now - new Date(top.t).getTime() < 30 * 60000) runs = runs.slice(1);   // 같은 정산일 재변환은 한 건으로
+    runs.unshift({ t: new Date().toISOString(), d: date, f: files, n, e: errCount });
+    const { error } = await sb.from("lookup").upsert({ ns: `${p.id}/_meta`, k: "runs", v: runs.slice(0, 10) });
+    if (error) throw error;
+  } catch (e) { console.warn("작업 기록 저장 실패", e); }
+  metaPanel(p, true);
+}
+async function metaPanel(p, onlyRuns) {
+  const host = $("#meta"); if (!host) return;
+  let runs = [], memo = "";
+  try { for (const r of await fetchNs(`${p.id}/_meta`)) { if (r.k === "runs") runs = r.v; if (r.k === "memo") memo = r.v[0] || ""; } } catch (e) { host.innerHTML = `<div class="card mut">작업 기록을 불러오지 못했습니다: ${esc(e.message || e)}</div>`; return; }
+  const runsHtml = runs.length ? `<div class="lastrun"><div><span class="lb">마지막 업로드</span><b>${fmtT(runs[0].t)}</b></div><div><span class="lb">정산 날짜</span><b class="hl">${fmtD(runs[0].d)} (${dow(runs[0].d)})</b></div><div><span class="lb">변환 행수</span><b>${runs[0].n}행${runs[0].e ? ` <span class="err">· 미매칭 ${runs[0].e}</span>` : ""}</b></div></div>
+    ${runs[0].f && runs[0].f.length ? `<div class="mut" style="margin:6px 0 0;font-size:12px;word-break:break-all">${esc(runs[0].f.join(", "))}</div>` : ""}
+    ${runs.length > 1 ? `<table class="runlog"><tr><th>업로드 일시</th><th>정산 날짜</th><th>행수</th></tr>${runs.slice(1, 6).map(r => `<tr><td>${fmtT(r.t)}</td><td>${fmtD(r.d)} (${dow(r.d)})</td><td>${r.n}</td></tr>`).join("")}</table>` : ""}`
+    : `<p class="mut" style="margin:0">아직 변환 기록이 없습니다. 파일을 변환하면 여기에 업로드 일시와 정산 날짜가 남습니다.</p>`;
+  if (onlyRuns && $("#runs")) { $("#runs").innerHTML = runsHtml; return; }
+  host.innerHTML = `<div class="metagrid"><div class="card"><h3>🕘 최근 작업</h3><div id="runs">${runsHtml}</div></div>
+    <div class="card"><h3>📝 메모 <span id="memost" class="mut" style="font-weight:400;font-size:12px;margin-left:6px"></span></h3>
+    <textarea id="memo" placeholder="자유롭게 적어두세요. 입력하면 자동으로 저장됩니다." spellcheck="false">${esc(memo)}</textarea></div></div>`;
+  const ta = $("#memo"), st = $("#memost"); let timer = null, dirty = false;
+  const save = async () => {
+    clearTimeout(timer); if (!dirty) return; dirty = false; st.textContent = "저장 중…";
+    const { error } = await sb.from("lookup").upsert({ ns: `${p.id}/_meta`, k: "memo", v: [ta.value] });
+    if (error) { dirty = true; st.textContent = "저장 실패: " + error.message; st.style.color = "#c0392b"; }
+    else { st.style.color = ""; st.textContent = "✓ 저장됨 " + new Date().toTimeString().slice(0, 5); }
+  };
+  ta.oninput = () => { dirty = true; st.style.color = ""; st.textContent = "입력 중…"; clearTimeout(timer); timer = setTimeout(save, 600); };
+  ta.onblur = save;
+  window.addEventListener("hashchange", save, { once: true });
 }
 async function showDash(p, focus) {   // 저장된 최근 집계를 불러와 대시보드를 그림
   const host = $("#dash"); if (!host) return;
