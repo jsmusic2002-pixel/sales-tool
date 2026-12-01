@@ -62,7 +62,7 @@
   const css = document.createElement("style");
   css.textContent = `
 .qt-wrap{display:grid;grid-template-columns:minmax(420px,1fr) auto;gap:20px;align-items:start}
-@media(max-width:1250px){.qt-wrap{grid-template-columns:1fr}}
+@media(max-width:1250px){.qt-wrap{grid-template-columns:1fr}}.qt-wrap>*{min-width:0}
 .qt-form .card{padding:14px 16px}.qt-form h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
 .qt-form h3 .sp{flex:1}.qt-form label{font-size:12px}
 .qt-it{width:100%;border-collapse:collapse;font-size:13px}.qt-it th{font-size:11.5px;padding:4px 3px;white-space:nowrap}.qt-it td{padding:3px;border-bottom:1px solid var(--line);white-space:normal;vertical-align:middle}
