@@ -66,10 +66,10 @@
 .qt-form .card{padding:14px 16px}.qt-form h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
 .qt-form h3 .sp{flex:1}.qt-form label{font-size:12px}
 .qt-it{width:100%;border-collapse:collapse;font-size:13px}.qt-it th{font-size:11.5px;padding:4px 3px;white-space:nowrap}.qt-it td{padding:3px;border-bottom:1px solid var(--line);white-space:normal;vertical-align:middle}
-.qt-it input{width:100%;box-sizing:border-box;padding:5px 6px;font-size:13px}.qt-it td:nth-child(2){min-width:180px}.qt-it input.n{text-align:right}
+.qt-it input{width:100%;box-sizing:border-box;padding:5px 6px;font-size:13px}.qt-it td:nth-child(2){min-width:180px}.qt-it input.n{text-align:right;min-width:64px}.qt-it input[data-f=barcode]{min-width:112px}
 .qt-it .ctl{white-space:nowrap;width:1%}.qt-it .ctl button{padding:3px 6px;font-size:12px;background:none;color:var(--mut);border:1px solid var(--line)}
 .qt-it .sku{font-size:11px;color:var(--mut)}.qt-it tr.hist td{background:var(--pri2)}
-.qt-hist{width:100%;font-size:12.5px;border-collapse:collapse}.qt-hist td,.qt-hist th{padding:4px 6px;border-bottom:1px solid var(--line)}.qt-hist tr.me td{font-weight:700;color:var(--pri)}
+.qt-hist{width:100%;font-size:12.5px;border-collapse:collapse}.qt-hist td,.qt-hist th{padding:4px 6px;border-bottom:1px solid var(--line)}.qt-hist tr.me td{font-weight:700;color:var(--pri)}.qt-hist td:first-child{white-space:nowrap}
 .qt-bar{position:sticky;top:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--bg);padding:8px 0 10px}
 .qt-bar .st{font-size:12.5px;color:var(--mut);margin-left:auto}
 .qt-prev{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;padding:4px 10px 10px 4px}
@@ -174,7 +174,7 @@
     barcodes = Object.fromEntries(bc.map(r => [r.k, r.v[0]]));
     try { master = (await getNs(MASTER_NS)).filter(r => r.v[3] !== "NO"); } catch (e) { master = []; }
   }
-  const masterBarcode = sku => { const m = master.find(r => r.k === sku); return (m && m.v[5]) || barcodes[sku] || ""; };
+  const masterBarcode = sku => { const m = master.find(r => r.k === sku); return (m && m.v[5]) || barcodes[sku] || (/^\d{8,14}$/.test(sku) ? sku : ""); };   // 바코드 칸이 비어 있으면 숫자 품목코드(바코드형)를 사용
   async function history(sku) {
     const { data, error } = await sb.from("lookup").select("k,v").eq("ns", ns("items")).gte("k", sku + "|").lt("k", sku + "|\uffff");
     if (error) throw error;
