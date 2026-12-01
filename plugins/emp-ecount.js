@@ -8,7 +8,7 @@
   const SHIP = { DEFAULT: ["01921", "택배비(100물류)"], NAVER: ["02096", "택배비(CJ대한통운/오네)"], NAVER_WH: "00279", TEMU: "테무(필품)", TEMU_FEE: 3000, SKIP_MSG: "광명" };
   const find = (cols, kws) => cols.find(c => kws.some(k => String(c).includes(k)));
 
-  // 이카운트 '품목등록' 엑셀 → [{k:품목코드, v:[품목명,입고단가,검색창내용,사용구분,품목그룹1명]}]
+  // 이카운트 '품목등록' 엑셀 → [{k:품목코드, v:[품목명,입고단가,검색창내용,사용구분,품목그룹1명,바코드]}]  (바코드: 견적서에서 사용)
   const parseMaster = aoa => {
     const h = aoa.findIndex(r => s(r[0]) === "품목코드");
     if (h < 0) throw new Error("'품목코드' 헤더를 찾을 수 없습니다. 이카운트 품목등록 엑셀이 맞는지 확인하세요.");
@@ -18,7 +18,7 @@
     for (const r of aoa.slice(h + 1)) {
       const k = s(r[0]), name = s(r[ix("품목명")]);
       if (!k || !name) continue;            // 맨 아래 출력 일시 줄 등 제외
-      out.set(k, { k, v: [name, s(r[ix("입고단가")]), s(r[ix("검색창내용")]), s(r[ix("사용구분")]), s(r[ix("품목그룹1명")])] });
+      out.set(k, { k, v: [name, s(r[ix("입고단가")]), s(r[ix("검색창내용")]), s(r[ix("사용구분")]), s(r[ix("품목그룹1명")]), s(r[ix("바코드")])] });
     }
     return [...out.values()];
   };
@@ -44,7 +44,7 @@
     dbLabel: "DB관리",
     tables: [
       { ns: "master", title: "[DB]품목코드", readonly: true, main: true, mainNote: "이카운트 기초자료",   // 이카운트 품목등록 엑셀을 통째로 올려 동기화
-        fields: [{ l: "품목코드" }, { l: "품목명" }, { l: "입고단가" }, { l: "검색창내용" }, { l: "사용구분" }, { l: "품목그룹1명" }],
+        fields: [{ l: "품목코드" }, { l: "품목명" }, { l: "입고단가" }, { l: "검색창내용" }, { l: "사용구분" }, { l: "품목그룹1명" }, { l: "바코드" }],
         import: { label: "이카운트 품목등록 엑셀 (.xlsx)", parse: parseMaster } },
       { ns: "customers",  title: "[DB]거래처",
         fields: [{ l: "판매자ID별칭" }, { l: "거래처코드" }, { l: "담당자", ref: "managers" }, { l: "수수료(%)", number: true, suffix: "%" }],
