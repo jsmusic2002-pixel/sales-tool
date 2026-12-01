@@ -56,7 +56,7 @@ function shell(active, body) {
     const items = sec.items.map(([id, label]) => [PLUGINS.find(p => p.id === id), label]).filter(([p]) => p);
     return `<div class="sec c${n % 4}"><div class="sh"><div class="av ${sec.icon.length > 2 ? "n" : ""}">${esc(sec.icon)}</div><b>${esc(sec.title)}</b><small>${items.length}</small></div>${items.map(([p, l]) => progNav(p, l)).join("")}</div>`;
   }).join("");
-  app.innerHTML = `<div class="layout"><aside><div class="brand"><div class="logo">₩</div>매출 입력 변환</div>${nav}
+  app.innerHTML = `<div class="layout"><aside><a href="#/home" class="brand" title="재고 알림 대시보드로 이동"><div class="logo">₩</div>매출 입력 변환</a>${nav}
     <div class="me">${esc(user.email.split("@")[0])} · <a href="#" id="out">로그아웃</a></div></aside><main><div id="toast"></div>${body}</main></div>`;
   $("#out").onclick = e => { e.preventDefault(); sb.auth.signOut(); };
 }
@@ -436,6 +436,8 @@ function dashView(p, focus) {
 // ---------- 라우팅 ----------
 async function route() {
   if (!user) return;
+  const home = location.hash.slice(2);   // 첫 화면(#/home 또는 주소 없음) → 재고 알림 대시보드 (stock-alert.js)
+  if ((!home || home === "home") && window.StockAlertHome) return window.StockAlertHome(shell);
   const [path, q = ""] = location.hash.slice(2).split("?"), [pid, kind, ns] = path.split("/");
   const p = PLUGINS.find(x => x.id === pid) || PLUGINS[0];
   if (kind === "t" && p.tables.some(t => t.ns === ns)) return tableView(p, p.tables.find(t => t.ns === ns), q);
