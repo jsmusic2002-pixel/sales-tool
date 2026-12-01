@@ -2,19 +2,19 @@
 // 업무 유틸리티 > 견적서
 //  - 왼쪽 메뉴 '업무 유틸리티' 섹션 (app.js shell() 에서 window.UtilNav 호출)
 //  - 화면 주소: #/util/quote            (app.js route() 에서 window.QuoteView 호출)
-//  - 이카운트 기초자료(emp-ecount/master)에서 SKU 선택 → 품명·바코드 자동 입력
+//  - 이카운트 기초자료(emp-ecount/master)에서 SKU 선택 → 품명·바코드(=품목코드) 자동 입력
 //  - SKU별 과거 견적 이력(날짜/업체명/수량/단가) 조회 → 단가 바로 적용
-//  - A4 세로 1장 견적서 + 2장 사업자등록증 + 3장 통장사본 미리보기 · 인쇄(PDF 저장)
+//  - A4 세로 1장 견적서 + 2장 사업자등록증 + 3장 통장사본 미리보기 · 인쇄(PDF 저장) · 엑셀 저장
 // 저장 위치 (Supabase lookup 표, 로그인한 직원만 읽기/쓰기)
 //  quote/settings  main      : 공급자·참고사항·결제 안내 기본값
 //  quote/assets    logo|seal|bizreg|bank : 이미지 (data URL)
 //  quote/quotes    <견적ID>  : 견적서 내용
 //  quote/images    <견적ID>  : 견적서 제품 이미지
 //  quote/items     <SKU>|<날짜>|<견적ID>|<줄번호> : SKU 이력 [날짜, 업체명, 수량, 단가, 견적ID, 품명, 바코드]
-//  quote/barcodes  <SKU>     : 직접 입력한 바코드 기억
+//  quote/barcodes  <SKU>     : 품목코드와 다른 바코드를 직접 입력했을 때 기억
 // =====================================================================
 (() => {
-  const MASTER_NS = "emp-ecount/master";   // 이카운트 기초자료: v = [품목명, 입고단가, 검색창내용, 사용구분, 품목그룹1명, 바코드]
+  const MASTER_NS = "emp-ecount/master";   // 이카운트 기초자료: k = 품목코드(= 바코드), v = [품목명, 입고단가, 검색창내용, 사용구분, 품목그룹1명]
   const RED = "#C1272D";
   const H = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const won = n => (Math.round(+n || 0)).toLocaleString("ko-KR");
@@ -174,7 +174,7 @@
     barcodes = Object.fromEntries(bc.map(r => [r.k, r.v[0]]));
     try { master = (await getNs(MASTER_NS)).filter(r => r.v[3] !== "NO"); } catch (e) { master = []; }
   }
-  const masterBarcode = sku => { const m = master.find(r => r.k === sku); return (m && m.v[5]) || barcodes[sku] || (/^\d{8,14}$/.test(sku) ? sku : ""); };   // 바코드 칸이 비어 있으면 숫자 품목코드(바코드형)를 사용
+  const masterBarcode = sku => barcodes[sku] || sku;   // 바코드 = 이카운트 품목코드 (직접 바꿔 저장한 값이 있으면 그 값)
   async function history(sku) {
     const { data, error } = await sb.from("lookup").select("k,v").eq("ns", ns("items")).gte("k", sku + "|").lt("k", sku + "|\uffff");
     if (error) throw error;
@@ -203,7 +203,7 @@
     const main = document.querySelector("main");
     main.innerHTML = `<div id="toast"></div>
       <div class="qt-bar"><h2 style="margin:0 8px 0 0">견적서</h2>
-        <button id="qt-save">저장</button><button id="qt-print-btn" class="btn ghost">인쇄 / PDF</button>
+        <button id="qt-save">저장</button><button id="qt-print-btn" class="btn ghost">인쇄 / PDF</button><button id="qt-xlsx" class="btn ghost">엑셀 저장</button>
         <button id="qt-new" class="btn ghost">새 견적</button><button id="qt-copy" class="btn ghost">복사해서 새로</button>
         <button id="qt-set" class="sub">⚙ 양식 설정</button>
         <span class="st" id="qt-st">${Q.id ? `편집 중: ${H(Q.id)}` : "새 견적 (저장 전)"}</span></div>
@@ -214,6 +214,7 @@
         <input id="qt-lq" placeholder="업체명 · 품명 · SKU 검색" style="width:100%;margin-bottom:8px"><div class="wrap"><table class="qt-list"><thead><tr><th>견적일</th><th>업체명</th><th>품목</th><th style="text-align:right">합계 (VAT포함)</th><th></th></tr></thead><tbody id="qt-lrows"></tbody></table></div></div>`;
     $("#qt-zoom").oninput = e => { zoom = +e.target.value; $("#qt-print").style.zoom = zoom; $("#qt-zv").textContent = Math.round(zoom * 100) + "%"; localStorage.setItem("qt-zoom", zoom); };
     $("#qt-save").onclick = save;
+    $("#qt-xlsx").onclick = exportXlsx;
     $("#qt-print-btn").onclick = () => { preparePrint(); setTimeout(() => window.print(), 50); };
     $("#qt-new").onclick = () => { if (dirty && !confirm("저장하지 않은 내용이 있습니다. 새 견적을 시작할까요?")) return; Q = blankQuote(); dirty = false; render(); };
     $("#qt-copy").onclick = () => { Q = JSON.parse(JSON.stringify(Q)); Q.id = null; Q.itemKeys = []; Q.date = today(); dirty = true; render(); toast("복사했습니다. 업체명·날짜를 확인하고 저장하세요."); };
@@ -260,9 +261,9 @@
     const inp = $("#qf-sku"), box = $("#qf-skul"); let hit = [];
     inp.oninput = () => {
       const tk = inp.value.toLowerCase().split(/\s+/).filter(Boolean);
-      hit = tk.length ? master.filter(r => { const h = `${r.k} ${r.v[0]} ${r.v[2] || ""} ${r.v[5] || ""}`.toLowerCase(); return tk.every(x => h.includes(x)); }) : [];
+      hit = tk.length ? master.filter(r => { const h = `${r.k} ${r.v[0]} ${r.v[2] || ""}`.toLowerCase(); return tk.every(x => h.includes(x)); }) : [];
       const more = hit.length - 40; hit = hit.slice(0, 40);
-      box.innerHTML = hit.map((r, i) => `<div class="pick" data-i="${i}"><b>${H(r.v[0])}</b> <span class="mut">${H(r.k)}${r.v[5] ? " · " + H(r.v[5]) : ""}${+r.v[1] ? " · 입고 " + won(r.v[1]) : ""}</span></div>`).join("")
+      box.innerHTML = hit.map((r, i) => `<div class="pick" data-i="${i}"><b>${H(r.v[0])}</b> <span class="mut">${H(r.k)}${+r.v[1] ? " · 입고 " + won(r.v[1]) : ""}</span></div>`).join("")
         + (more > 0 ? `<div class="mut" style="padding:6px 10px">외 ${more}건 — 단어를 더 입력해 좁혀 보세요</div>` : "") + (tk.length && !hit.length ? `<div class="mut" style="padding:6px 10px">일치하는 품목이 없습니다</div>` : "");
       box.querySelectorAll(".pick").forEach(el => el.onclick = () => {
         const r = hit[+el.dataset.i];
@@ -383,6 +384,164 @@
     const pg = host.querySelector(".qp"), last = pg && [...pg.children].filter(c => !c.classList.contains("ft")).pop();
     const over = pg && last && last.offsetTop + last.offsetHeight > pg.clientHeight - 38;
     $("#qt-over").innerHTML = over ? `<div class="qt-warn">내용이 A4 1장을 넘습니다. 이미지 수나 참고사항 줄을 줄여주세요.</div>` : "";
+  }
+
+
+  // ---------- 엑셀 저장 (ExcelJS: 서식 · 이미지 · 수식 포함, A4 세로 1장씩) ----------
+  const loadExcelJS = () => window.ExcelJS ? Promise.resolve() : new Promise((ok, bad) => {
+    const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";
+    s.onload = ok; s.onerror = () => bad(new Error("엑셀 라이브러리를 불러오지 못했습니다")); document.head.appendChild(s);
+  });
+  const imgSize = src => new Promise(ok => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => ok(null); im.src = src; });
+  const XW = { A: 2, B: 8, C: 34, D: 16, E: 9, F: 12, G: 13, H: 11, I: 14, J: 2 };   // 열 너비 (B~I = 본문)
+  const colPx = w => Math.round(w * 7 + 5);
+  async function exportXlsx() {
+    const btn = $("#qt-xlsx"); btn.disabled = true; toast("엑셀 파일 만드는 중...");
+    try {
+      await loadExcelJS();
+      const wb = new ExcelJS.Workbook(); wb.creator = S.supplier.name || ""; wb.calcProperties.fullCalcOnLoad = true;
+      const RD = "FFC1272D", GR = "FFD9D9D9";
+      const F = (o = {}) => ({ name: "맑은 고딕", size: 10, color: { argb: "FF222222" }, ...o });
+      const thin = { style: "thin", color: { argb: GR } }, box = { top: thin, left: thin, bottom: thin, right: thin };
+      const fill = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } });
+      const C = { horizontal: "center", vertical: "middle", wrapText: true }, L = { horizontal: "left", vertical: "middle", wrapText: true, indent: 1 }, R = { horizontal: "right", vertical: "middle", indent: 1 };
+      const addImg = (ws, src, tl, w, h) => { const id = wb.addImage({ base64: src, extension: /^data:image\/png/.test(src) ? "png" : "jpeg" }); ws.addImage(id, { tl, ext: { width: w, height: h }, editAs: "oneCell" }); };
+      const newSheet = name => {
+        const ws = wb.addWorksheet(name, { views: [{ showGridLines: false }] });
+        ws.columns = Object.entries(XW).map(([k, w]) => ({ key: k, width: w }));
+        ws.properties.defaultRowHeight = 18;
+        return ws;
+      };
+      const setup = (ws, last) => {
+        ws.pageSetup = { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true,
+          margins: { left: 0.4, right: 0.4, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }, printArea: `A1:J${last}` };
+      };
+      const header = async (ws, title, sub) => {   // 1~5행: 로고 + 제목 + 빨간 선
+        ws.getRow(1).height = 8; [2, 3, 4].forEach(r => ws.getRow(r).height = 20); ws.getRow(5).height = 6;
+        ws.mergeCells("F2:I3"); ws.getCell("F2").value = title.split("").join(title.length > 3 ? " " : "   "); ws.getCell("F2").font = F({ size: 22, bold: true, color: { argb: RD } }); ws.getCell("F2").alignment = { horizontal: "right", vertical: "middle" };
+        ws.mergeCells("F4:I4"); ws.getCell("F4").value = sub; ws.getCell("F4").font = F({ size: 8, color: { argb: "FF8C8C8C" } }); ws.getCell("F4").alignment = { horizontal: "right", vertical: "top" };
+        for (let c = 2; c <= 9; c++) ws.getCell(5, c).border = { bottom: { style: "thick", color: { argb: RD } } };
+        if (A.logo) { const z = await imgSize(A.logo); if (z) addImg(ws, A.logo, { col: 1, row: 1.15 }, Math.round(z.w * 52 / z.h), 52); }
+        else { ws.getCell("B2").value = S.supplier.name; ws.getCell("B2").font = F({ size: 18, bold: true, color: { argb: RD } }); }
+      };
+      const section = (ws, r, text) => {
+        ws.mergeCells(`B${r}:I${r}`); ws.getCell(`B${r}`).value = text; ws.getCell(`B${r}`).font = F({ size: 10.5, bold: true, color: { argb: RD } });
+        for (let c = 2; c <= 9; c++) ws.getCell(r, c).border = { bottom: { style: "thin", color: { argb: RD } } };
+        ws.getRow(r).height = 20;
+      };
+
+      // ===== 1장: 견적서 =====
+      const ws = newSheet("견적서"); await header(ws, "견적서", "QUOTATION");
+      const sp = S.supplier, lab = F({ size: 9, color: { argb: "FF7F7F7F" } });
+      ws.getRow(6).height = 10;
+      ws.mergeCells("B7:C7"); ws.mergeCells("D7:I7");
+      ws.getCell("B7").value = "견 적 정 보"; ws.getCell("D7").value = "공  급  자";
+      for (let c = 2; c <= 9; c++) { const x = ws.getCell(7, c); x.fill = fill("FFF2F2F2"); x.border = box; x.font = F({ size: 9.5, bold: true }); x.alignment = C; }
+      ws.getRow(7).height = 20;
+      const sup = [["등록번호", sp.regno], ["상    호", sp.name], ["대 표 자", `${sp.ceo}   (인)`], ["주    소", sp.addr], ["업    태", sp.biz], ["종    목", sp.item]];
+      sup.forEach(([k, v], i) => {
+        const r = 8 + i; ws.getRow(r).height = 20;
+        Object.assign(ws.getCell(`D${r}`), { value: k }); ws.getCell(`D${r}`).font = lab; ws.getCell(`D${r}`).alignment = C; ws.getCell(`D${r}`).border = box;
+        ws.mergeCells(`E${r}:I${r}`); ws.getCell(`E${r}`).value = v; ws.getCell(`E${r}`).font = F({ size: k === "주    소" ? 9 : 10, bold: k === "상    호" }); ws.getCell(`E${r}`).alignment = L;
+        for (let c = 5; c <= 9; c++) ws.getCell(r, c).border = box;
+      });
+      [["견 적 일", korDate(Q.date)], ["수    신", Q.customer ? `${Q.customer}  귀하` : ""]].forEach(([k, v], i) => {
+        const r = 8 + i;
+        ws.getCell(`B${r}`).value = k; ws.getCell(`B${r}`).font = lab; ws.getCell(`B${r}`).alignment = C; ws.getCell(`B${r}`).border = box;
+        ws.getCell(`C${r}`).value = v; ws.getCell(`C${r}`).font = F({ size: i ? 12 : 10, bold: !!i }); ws.getCell(`C${r}`).alignment = L; ws.getCell(`C${r}`).border = box;
+      });
+      ws.mergeCells("B10:C13"); ws.getCell("B10").value = "아래와 같이 견적합니다."; ws.getCell("B10").font = F({ color: { argb: "FF595959" } }); ws.getCell("B10").alignment = { horizontal: "left", vertical: "bottom", indent: 1 };
+      if (A.seal) addImg(ws, A.seal, { col: 5.85, row: 9.05 }, 40, 38);   // 대표자 (인) 위
+
+      const items = Q.items.filter(it => it.name || it.sku);
+      const nRows = Math.max(items.length, Q.imgCount ? 5 : 12);
+      const hr = 17, first = hr + 1, last = hr + nRows, tr = last + 1;
+      ws.getRow(14).height = 8; ws.getRow(15).height = 30; ws.getRow(16).height = 8;
+      ws.mergeCells("B15:C15"); ws.mergeCells("D15:I15");
+      ws.getCell("B15").value = "합계금액  (공급가액 + 세액)"; ws.getCell("B15").font = F({ size: 11, bold: true, color: { argb: RD } }); ws.getCell("B15").alignment = C;
+      const tot = totals();
+      ws.getCell("D15").value = { formula: `I${tr}`, result: tot.total }; ws.getCell("D15").numFmt = '"₩ "#,##0"  (VAT 포함)"';
+      ws.getCell("D15").font = F({ size: 15, bold: true, color: { argb: RD } }); ws.getCell("D15").alignment = { horizontal: "right", vertical: "middle", indent: 2 };
+      const med = { style: "medium", color: { argb: RD } };
+      for (let c = 2; c <= 9; c++) ws.getCell(15, c).border = { top: med, bottom: med, left: c === 2 ? med : undefined, right: c === 9 ? med : undefined };
+
+      const heads = ["No", "품    명", "바코드", "수 량", `단 가\n(${Q.vatIncl ? "VAT포함" : "VAT별도"})`, "공급가액", "세 액", "합 계\n(VAT포함)"];
+      heads.forEach((h, i) => { const x = ws.getCell(hr, 2 + i); x.value = h; x.font = F({ size: 9.5, bold: true }); x.alignment = C; x.fill = fill("FFF2F2F2"); x.border = { top: thin, left: thin, right: thin, bottom: med }; });
+      ws.getRow(hr).height = 28;
+      const money = '#,##0;-#,##0;"-"';
+      for (let i = 0; i < nRows; i++) {
+        const r = first + i, it = items[i], c = it ? calc(it) : null; ws.getRow(r).height = 20;
+        ws.getCell(`B${r}`).value = { formula: `IF(C${r}="","",ROW()-${hr})`, result: it ? i + 1 : "" };
+        ws.getCell(`C${r}`).value = it ? it.name : null;
+        ws.getCell(`D${r}`).value = it && it.barcode ? String(it.barcode) : null;
+        ws.getCell(`E${r}`).value = it && it.qty !== "" ? +it.qty : null;
+        ws.getCell(`F${r}`).value = it && it.price !== "" ? +it.price : null;
+        ws.getCell(`G${r}`).value = { formula: Q.vatIncl ? `IF(C${r}="","",ROUND(F${r}/1.1*E${r},0))` : `IF(C${r}="","",ROUND(F${r}*E${r},0))`, result: c ? c.supply : "" };
+        ws.getCell(`H${r}`).value = { formula: `IF(C${r}="","",ROUND(G${r}*0.1,0))`, result: c ? c.tax : "" };
+        ws.getCell(`I${r}`).value = { formula: `IF(C${r}="","",G${r}+H${r})`, result: c ? c.total : "" };
+        for (let col = 2; col <= 9; col++) { const x = ws.getCell(r, col); x.border = box; x.font = F({ size: 9.5, bold: col === 9, color: { argb: col === 2 ? "FF7F7F7F" : "FF222222" } }); x.alignment = col === 3 ? L : col <= 4 ? C : R; if (col >= 5) x.numFmt = col <= 6 ? "#,##0" : money; }
+      }
+      ws.mergeCells(`B${tr}:F${tr}`); ws.getCell(`B${tr}`).value = "합    계"; ws.getRow(tr).height = 24;
+      ws.getCell(`G${tr}`).value = { formula: `SUM(G${first}:G${last})`, result: tot.supply };
+      ws.getCell(`H${tr}`).value = { formula: `SUM(H${first}:H${last})`, result: tot.tax };
+      ws.getCell(`I${tr}`).value = { formula: `SUM(I${first}:I${last})`, result: tot.total };
+      for (let c = 2; c <= 9; c++) { const x = ws.getCell(tr, c); x.fill = fill("FFF7F7F7"); x.border = { left: thin, right: thin, top: med, bottom: med }; x.font = F({ bold: true, color: { argb: c === 9 ? RD : c === 2 ? "FF7F7F7F" : "FF222222" } }); x.alignment = c === 2 ? C : R; if (c >= 7) x.numFmt = money; }
+
+      let r = tr + 2;
+      if (Q.imgCount) {
+        section(ws, r, "■ 제품 이미지");
+        const r1 = r + 1, NR = 9; for (let k = 0; k < NR; k++) ws.getRow(r1 + k).height = 20;
+        const SLOTS = { 1: [[1, 8]], 2: [[1, 3], [4, 8]], 3: [[1, 2], [3, 5], [6, 8]] }[Q.imgCount], keys = Object.keys(XW);
+        for (let n = 0; n < SLOTS.length; n++) {
+          const [c1, c2] = SLOTS[n], src = Q.imgs[n];
+          const sw = keys.slice(c1, c2 + 1).reduce((a, k) => a + colPx(XW[k]), 0) - 12, sh = NR * 20 * 4 / 3 - 8;
+          if (src) { const z = await imgSize(src); if (z) { const k = Math.min(sw / z.w, sh / z.h); addImg(ws, src, { col: c1 + 0.05, row: r1 - 1 + 0.1 }, Math.round(z.w * k), Math.round(z.h * k)); } }
+          const capRow = r1 + NR; ws.mergeCells(capRow, c1 + 1, capRow, c2 + 1);
+          const cc = ws.getCell(capRow, c1 + 1); cc.value = Q.caps[n] || ""; cc.font = F({ size: 8.5, color: { argb: "FF8C8C8C" } }); cc.alignment = C;
+        }
+        r = r1 + NR + 2;
+      }
+      if (Q.notes.trim()) {
+        section(ws, r, "■ 참고사항"); r++;
+        for (const line of Q.notes.trim().split("\n")) { ws.mergeCells(`B${r}:I${r}`); ws.getCell(`B${r}`).value = line; ws.getCell(`B${r}`).font = F({ size: 9.5, color: { argb: "FF404040" } }); ws.getCell(`B${r}`).alignment = { horizontal: "left", vertical: "middle", indent: 1 }; ws.getRow(r).height = 16.5; r++; }
+        r++;
+      }
+      const ct = Q.contact.filter(x => x[0] || x[1]);
+      if (ct.length) {
+        section(ws, r, "■ 결제 및 담당자 안내"); r++;
+        ct.forEach(([k, v], i) => {
+          ws.getCell(`B${r}`).value = k; ws.getCell(`B${r}`).font = F({ size: 9, color: { argb: "FF7F7F7F" } }); ws.getCell(`B${r}`).alignment = C; ws.getCell(`B${r}`).fill = fill("FFF7F7F7");
+          ws.mergeCells(`C${r}:I${r}`); ws.getCell(`C${r}`).value = v; ws.getCell(`C${r}`).font = F({ size: 9.5, bold: i === 0 }); ws.getCell(`C${r}`).alignment = L;
+          for (let c = 2; c <= 9; c++) ws.getCell(r, c).border = box; ws.getRow(r).height = 19; r++;
+        });
+      }
+      r++; ws.mergeCells(`B${r}:I${r}`);
+      const att = [Q.attachBiz && A.bizreg && "① 사업자등록증", Q.attachBank && A.bank && "② 통장사본"].filter(Boolean);
+      ws.getCell(`B${r}`).value = S.footer || (att.length ? `첨부 : ${att.join("   ")}   |   ${sp.name}` : sp.name);
+      ws.getCell(`B${r}`).font = F({ size: 8.5, color: { argb: "FF8C8C8C" } }); ws.getCell(`B${r}`).alignment = C;
+      setup(ws, r);
+
+      // ===== 2장 · 3장: 첨부 =====
+      const attach = async (name, title, sub, src) => {
+        const w2 = newSheet(name); await header(w2, title, sub); w2.getRow(6).height = 10;
+        const z = await imgSize(src); if (!z) return;
+        const total = "BCDEFGHI".split("").reduce((a, k) => a + colPx(XW[k]), 0) - 16;
+        let w = total, h = Math.round(total * z.h / z.w); if (h > 1080) { h = 1080; w = Math.round(1080 * z.w / z.h); }
+        addImg(w2, src, { col: 1.05, row: 6.1 }, w, h);
+        const n = Math.ceil(h / (20 * 4 / 3)) + 1; for (let k = 0; k < n; k++) w2.getRow(7 + k).height = 20;
+        const fr = 7 + n + 1; w2.mergeCells(`B${fr}:I${fr}`); w2.getCell(`B${fr}`).value = `${sp.name} · 견적 및 거래 확인 용도`;
+        w2.getCell(`B${fr}`).font = F({ size: 8.5, color: { argb: "FF8C8C8C" } }); w2.getCell(`B${fr}`).alignment = C;
+        setup(w2, fr);
+      };
+      if (Q.attachBiz && A.bizreg) await attach("사업자등록증", "사업자등록증", "BUSINESS REGISTRATION", A.bizreg);
+      if (Q.attachBank && A.bank) await attach("통장사본", "통장사본", "BANK ACCOUNT", A.bank);
+
+      const buf = await wb.xlsx.writeBuffer();
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      a.download = `견적서_${(Q.customer || "업체").replace(/[\\/:*?"<>|]/g, "")}_${Q.date}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast(`엑셀 파일을 저장했습니다: ${a.download}` + (Q.attachBiz && !A.bizreg || Q.attachBank && !A.bank ? " (첨부 이미지가 없는 장은 빠졌습니다)" : ""));
+    } catch (e) { toast("엑셀 저장 실패: " + (e.message || e), true); }
+    btn.disabled = false;
   }
 
   // ---------- 저장 / 불러오기 ----------
