@@ -1,0 +1,32 @@
+# 이카운트 판매현황(품목별) → Supabase (발주 체크용)
+# 한국시간 11:00 · 16:00 자동 실행 (GitHub 사정으로 10~30분 늦게 시작될 수 있음)
+# Actions 탭 > "이카운트 판매현황 수집" > Run workflow 로 바로 실행도 가능
+name: 이카운트 판매현황 수집
+on:
+  schedule:
+    - cron: "0 2,7 * * *"
+  workflow_dispatch:
+concurrency: ecount-sync
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 크롬 준비
+        working-directory: ecount-sync
+        run: |
+          npm init -y > /dev/null
+          npm i playwright@1.49.1 --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: 판매현황 수집
+        working-directory: ecount-sync
+        run: node sync.mjs
+        env:
+          ECOUNT_COM_CODE: ${{ secrets.ECOUNT_COM_CODE }}
+          ECOUNT_ID: ${{ secrets.ECOUNT_ID }}
+          ECOUNT_PW: ${{ secrets.ECOUNT_PW }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
