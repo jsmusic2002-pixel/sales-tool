@@ -52,7 +52,8 @@ async function login(page) {
   }
   if (!/ec_req_sid=/.test(page.url())) {
     const msg = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
-    const hint = (msg.match(/[^.。]*(비밀번호|아이디|회사코드|잠금|차단|IP|인증|로그인 중|확인해)[^.。]*/) ?? [""])[0].slice(0, 160);
+    const i = msg.search(/추가 보안|인증|비밀번호가|아이디가|잠금|차단|IP/);
+    const hint = i >= 0 ? msg.slice(Math.max(0, i - 20), i + 260) : msg.slice(-260);   // 화면에 뜬 안내 문구 (계정 정보는 포함되지 않음)
     throw new Error(`이카운트 로그인 실패 (${new URL(page.url()).host}) ${hint}`);
   }
 }
@@ -121,6 +122,6 @@ async function main() {
 
 main().catch(async e => {
   console.error("실패:", e.message);
-  await state(false, null, String(e.message).slice(0, 300)).catch(() => {});
+  await state(false, null, String(e.message).slice(0, 600)).catch(() => {});
   process.exit(1);
 });
