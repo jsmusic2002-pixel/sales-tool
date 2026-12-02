@@ -25,7 +25,7 @@ const iso = s => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
 async function sb(path, init = {}) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...init,
-    headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", Prefer: "return=minimal", ...(init.headers ?? {}) },
+    headers: { apikey: KEY, ...(KEY.startsWith("eyJ") ? { Authorization: `Bearer ${KEY}` } : {}), "Content-Type": "application/json", Prefer: "return=minimal", ...(init.headers ?? {}) },   // 새 형식 키(sb_secret_…)는 apikey 만
   });
   if (!r.ok) throw new Error(`Supabase ${init.method ?? "GET"} ${path.split("?")[0]} → ${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.status === 204 || r.headers.get("content-length") === "0" ? null : r.json().catch(() => null);
