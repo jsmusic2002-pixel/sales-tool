@@ -1,10 +1,9 @@
 # 이카운트 판매현황(품목별) → Supabase (발주 체크용)
-# 한국시간 11:00 · 16:00 자동 실행 (GitHub 사정으로 10~30분 늦게 시작될 수 있음)
+# ※ 자동 실행 중지: 이카운트 추가 보안 인증 때문에 GitHub 서버에서는 로그인이 안 됨
+#    → 사무실 PC(문서\ecount-sync, 작업 스케줄러)에서 11:00 · 16:00 실행. 필요하면 수동 실행만 가능
 # Actions 탭 > "이카운트 판매현황 수집" > Run workflow 로 바로 실행도 가능
 name: 이카운트 판매현황 수집
 on:
-  schedule:
-    - cron: "0 2,7 * * *"
   workflow_dispatch:
 concurrency: ecount-sync
 jobs:
