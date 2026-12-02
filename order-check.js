@@ -17,15 +17,15 @@
 
   const css = document.createElement("style");
   css.textContent = `
-.oc-b{display:inline-block;min-width:18px;margin-left:auto;padding:1px 7px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:16px}
-aside .sm a [data-oc-badge]{margin-left:auto;display:inline-flex;align-items:center}
+.oc-b{display:inline-block;min-width:15px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;text-align:center;line-height:15px}
+aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;display:inline-flex;align-items:center;flex:none}aside .sec summary{white-space:nowrap}
 .oc-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.oc-top h2{margin:0 8px 0 0}
 .oc-info{display:flex;gap:22px;flex-wrap:wrap;font-size:12.5px;color:var(--mut)}.oc-info b{color:var(--tx);font-size:14px;display:block}
 .oc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}.oc-tabs button{background:none;color:var(--mut);border:1px solid var(--line);padding:6px 12px;border-radius:99px;font-size:13px}
 .oc-tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .oc-t td.n,.oc-t th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.oc-t td{white-space:normal}.oc-t .code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--mut)}
 .oc-need{color:#dc2626;font-weight:800}.oc-low{color:#b45309;font-weight:700}.oc-t tr.ex td{opacity:.45}
-.oc-new{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;background:#f59e0b;color:#fff;font-size:10px;font-weight:800;line-height:16px;letter-spacing:.3px}
+.oc-new{display:inline-block;margin-left:3px;padding:0 4px;border-radius:99px;background:#f59e0b;color:#fff;font-size:8.5px;font-weight:800;line-height:15px;letter-spacing:.2px}
 .oc-hold{background:#facc15!important;color:#422006!important;border:0!important}.oc-unhold{background:#fef9c3!important;color:#854d0e!important;border:1px solid #fde047!important}.oc-ht{color:#a16207;font-weight:700;font-size:12px}
 .oc-in{color:#16a34a;font-weight:700;font-size:12px}.oc-btns{white-space:nowrap;display:flex;gap:6px;justify-content:flex-end}.oc-btns button{padding:4px 10px;font-size:12.5px}
 .oc-ov{position:fixed;inset:0;z-index:1000;background:rgba(10,12,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px}
