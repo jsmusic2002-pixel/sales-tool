@@ -4,25 +4,29 @@
 //  - 발주가 필요한 품목 수를 왼쪽 메뉴 '발주 체크' 옆에 숫자로 표시 (5분마다 갱신)
 //  - 필요 없는 품목은 '제외' → order_check_excludes
 //  - 발주한 품목은 '발주함' → order_check_ordered (감시 재개를 누를 때까지 알림 숫자에서 빠짐)
-// Supabase: order_check_view · order_check_excludes · order_check_ordered · order_check_settings · ecount_sync_state
+//  - 발주필요량이 적어 일단 두는 품목은 '보류' → order_check_holds (목록·숫자에는 남고 NEW 표시만 빠짐)
+//  - 메뉴 숫자 옆 NEW: 발주함·보류·제외 중 아무 처리도 안 한 품목이 있으면 표시
+// Supabase: order_check_view · order_check_excludes · order_check_ordered · order_check_holds · order_check_settings · ecount_sync_state
 // index.html 에서 quote.js 다음에 <script src="order-check.js"></script>
 // =====================================================================
 (() => {
   const H = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (n, d = 0) => n == null ? "-" : Number(n).toLocaleString("ko-KR", { maximumFractionDigits: d });
   const when = t => t ? new Date(t).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "-";
-  let count = null, timer = null;
+  let count = null, newCount = 0, timer = null;
 
   const css = document.createElement("style");
   css.textContent = `
 .oc-b{display:inline-block;min-width:18px;margin-left:auto;padding:1px 7px;border-radius:99px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:16px}
-aside .sm a .oc-b{margin-left:auto}
+aside .sm a [data-oc-badge]{margin-left:auto;display:inline-flex;align-items:center}
 .oc-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.oc-top h2{margin:0 8px 0 0}
 .oc-info{display:flex;gap:22px;flex-wrap:wrap;font-size:12.5px;color:var(--mut)}.oc-info b{color:var(--tx);font-size:14px;display:block}
 .oc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}.oc-tabs button{background:none;color:var(--mut);border:1px solid var(--line);padding:6px 12px;border-radius:99px;font-size:13px}
 .oc-tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .oc-t td.n,.oc-t th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.oc-t td{white-space:normal}.oc-t .code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--mut)}
 .oc-need{color:#dc2626;font-weight:800}.oc-low{color:#b45309;font-weight:700}.oc-t tr.ex td{opacity:.45}
+.oc-new{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:99px;background:#f59e0b;color:#fff;font-size:10px;font-weight:800;line-height:16px;letter-spacing:.3px}
+.oc-hold{background:#facc15!important;color:#422006!important;border:0!important}.oc-unhold{background:#fef9c3!important;color:#854d0e!important;border:1px solid #fde047!important}.oc-ht{color:#a16207;font-weight:700;font-size:12px}
 .oc-in{color:#16a34a;font-weight:700;font-size:12px}.oc-btns{white-space:nowrap;display:flex;gap:6px;justify-content:flex-end}.oc-btns button{padding:4px 10px;font-size:12.5px}
 .oc-ov{position:fixed;inset:0;z-index:1000;background:rgba(10,12,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px}
 .oc-box{background:var(--card);color:var(--tx);border-radius:14px;padding:20px;width:min(420px,100%);box-shadow:0 20px 60px rgba(0,0,0,.35)}.oc-box h3{margin:0 0 14px}.oc-box label{margin-bottom:12px}.oc-box input{width:100%}`;
@@ -40,16 +44,18 @@ aside .sm a .oc-b{margin-left:auto}
   };
   // 발주 필요: 제외·발주 진행 중이 아님 + 재고가 연결됨 + 발주필요량 > 0
   const isNeed = r => !r.excluded && !r.ordered && r.current_stock != null && Number(r.need_qty) > 0;
+  const isNew = r => isNeed(r) && !r.held;     // 아직 아무 처리(발주함·보류·제외)도 안 한 품목
   const restocked = r => r.ordered && r.current_stock != null && r.stock_at_order != null && Number(r.current_stock) > Number(r.stock_at_order);
 
   // ---------- 메뉴 숫자 ----------
-  const badge = () => count ? `<span class="oc-b">${count}</span>` : "";
+  const badge = () => (count ? `<span class="oc-b">${count}</span>` : "") + (newCount ? `<span class="oc-new">NEW</span>` : "");
   async function refreshCount() {
     try {
-      const { count: c, error } = await sb.from("order_check_view").select("item_code", { count: "exact", head: true })
+      const q = () => sb.from("order_check_view").select("item_code", { count: "exact", head: true })
         .eq("excluded", false).eq("ordered", false).not("current_stock", "is", null).gt("need_qty", 0);
-      if (error) throw error;
-      count = c || 0;
+      const [a, b] = await Promise.all([q(), q().eq("held", false)]);
+      if (a.error || b.error) throw a.error || b.error;
+      count = a.count || 0; newCount = b.count || 0;
     } catch (e) { console.warn("발주 체크 건수", e); return; }
     document.querySelectorAll("[data-oc-badge]").forEach(el => el.innerHTML = badge());
   }
@@ -100,7 +106,7 @@ aside .sm a .oc-b{margin-left:auto}
         <div>판매 데이터 (이카운트)<b>${st.data?.last_run_at ? when(st.data.last_run_at) + (st.data.ok === false ? " ⚠ 실패" : "") : "수동 업로드"}</b>마지막 판매일 ${H(last.data?.[0]?.sale_date ?? "-")}</div>
         <div>재고 (DADA-ERP)<b>${when(ss.data?.last_run_at)}${ss.data?.last_status === "error" ? " ⚠ 실패" : ""}</b>5분마다 갱신</div></div>
         <div class="mut" style="font-size:12px;margin-top:10px">발주필요량 = 일평균판매 × 목표일수 − 현재고 · 남은일수 = 현재고 ÷ 일평균판매</div>`;
-      count = rows.filter(isNeed).length;
+      count = rows.filter(isNeed).length; newCount = rows.filter(isNew).length;
       document.querySelectorAll("[data-oc-badge]").forEach(el => el.innerHTML = badge());
       draw();
     } catch (e) {
@@ -110,7 +116,7 @@ aside .sm a .oc-b{margin-left:auto}
   }
 
   const lists = () => ({
-    need: rows.filter(isNeed).sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0)),
+    need: rows.filter(isNeed).sort((a, b) => (a.held - b.held) || (a.days_left ?? 0) - (b.days_left ?? 0)),   // 처리 안 한 품목 먼저, 보류는 아래로
     ordered: rows.filter(r => r.ordered && !r.excluded).sort((a, b) => String(a.ordered_at).localeCompare(String(b.ordered_at))),
     all: rows.filter(r => !r.excluded).sort((a, b) => (a.days_left ?? 1e9) - (b.days_left ?? 1e9)),
     nostock: rows.filter(r => !r.excluded && r.current_stock == null).sort((a, b) => b.daily_avg - a.daily_avg),
@@ -122,16 +128,19 @@ aside .sm a .oc-b{margin-left:auto}
     const L = lists(), t = document.getElementById("oc-tabs"), box = document.getElementById("oc-list");
     if (!t || !box) return;
     const rs = L.ordered.filter(restocked).length;
-    t.innerHTML = TABS.map(([k, n]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${n} ${num(L[k].length)}${k === "ordered" && rs ? ` · 입고 ${rs}` : ""}</button>`).join("");
+    t.innerHTML = TABS.map(([k, n]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${n} ${num(L[k].length)}${k === "ordered" && rs ? ` · 입고 ${rs}` : ""}${k === "need" && newCount ? ` · NEW ${newCount}` : ""}</button>`).join("");
     t.querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
     const list = L[tab].filter(r => !q || String(r.item_code).toLowerCase().includes(q) || String(r.item_name).toLowerCase().includes(q));
     const note = tab === "nostock" ? `<p class="mut" style="font-size:12.5px;margin:0 0 8px">DADA-ERP에서 같은 바코드를 찾지 못한 품목이에요. 현재고를 몰라서 발주 필요 건수에는 넣지 않아요. 필요 없는 품목이면 제외하세요.</p>`
       : tab === "ordered" ? `<p class="mut" style="font-size:12.5px;margin:0 0 8px">발주한 품목은 재입고될 때까지 알림 숫자에서 빠져요. 입고가 끝나면 <b>감시 재개</b>를 눌러 다시 발주 체크 대상으로 돌려 주세요. 발주 당시보다 재고가 늘면 <span class="oc-in">▲ 입고됨</span>이 표시돼요.</p>` : "";
     if (!list.length) { box.innerHTML = note + `<div class="mut" style="padding:20px 0;text-align:center">${tab === "need" ? "발주가 필요한 품목이 없어요 👍" : tab === "ordered" ? "발주 진행 중인 품목이 없어요." : "해당하는 품목이 없어요."}</div>`; return; }
+    const day = t => t ? new Date(t).toLocaleDateString("ko-KR", { month: "2-digit", day: "2-digit" }) : "-";
     const btns = r => r.excluded ? `<button class="sub" data-a="unex" data-x="${H(r.item_code)}">다시 포함</button>`
       : r.ordered ? `<button class="sub" data-a="unorder" data-x="${H(r.item_code)}">감시 재개</button>`
-      : `<button data-a="order" data-x="${H(r.item_code)}">발주함</button><button class="del" data-a="ex" data-x="${H(r.item_code)}">제외</button>`;
-    const day = t => t ? new Date(t).toLocaleDateString("ko-KR", { month: "2-digit", day: "2-digit" }) : "-";
+      : `<button data-a="order" data-x="${H(r.item_code)}">발주함</button>`
+        + (r.held ? `<button class="oc-unhold" data-a="unhold" data-x="${H(r.item_code)}" title="${H(day(r.held_at))} 보류 — 누르면 다시 NEW 로">보류 해제</button>`
+                  : `<button class="oc-hold" data-a="hold" data-x="${H(r.item_code)}" title="감시는 계속하고 NEW 표시만 끔">보류</button>`)
+        + `<button class="del" data-a="ex" data-x="${H(r.item_code)}">제외</button>`;
     box.innerHTML = note + (tab === "ordered"
       ? `<table class="oc-t"><thead><tr><th>품목코드</th><th>품목명</th><th>발주일</th><th class="n">발주수량</th><th class="n">발주 당시 재고 → 현재고</th><th class="n">일평균판매</th><th>메모</th><th></th></tr></thead><tbody>
       ${list.map(r => `<tr><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}</td><td>${day(r.ordered_at)}</td>
@@ -140,7 +149,7 @@ aside .sm a .oc-b{margin-left:auto}
         <td class="n">${num(r.daily_avg, 2)}</td><td>${H(r.order_memo)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}</tbody></table>`
       : `<table class="oc-t"><thead><tr><th>품목코드</th><th>품목명</th><th class="n">현재고</th><th class="n">일평균판매</th><th class="n">남은일수</th><th class="n">목표일수</th><th class="n">발주필요량</th><th></th></tr></thead><tbody>
-      ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}${r.ordered ? ` <span class="oc-in">· 발주 진행 중</span>` : ""}</td>
+      ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}${r.ordered ? ` <span class="oc-in">· 발주 진행 중</span>` : r.held && !r.excluded ? ` <span class="oc-ht">· 보류</span>` : isNew(r) ? ` <span class="oc-new">NEW</span>` : ""}</td>
         <td class="n">${r.current_stock == null ? `<span class="mut">미연결</span>` : num(r.current_stock)}</td>
         <td class="n">${num(r.daily_avg, 2)}</td>
         <td class="n ${r.current_stock != null && r.days_left != null && r.days_left < r.target_days ? "oc-low" : ""}">${r.current_stock == null || r.days_left == null ? "-" : num(r.days_left, 1) + "일"}</td>
@@ -153,12 +162,21 @@ aside .sm a .oc-b{margin-left:auto}
 
   const keyOf = s => String(s).replace(/^0+/, "");
   const sameItem = code => rows.filter(x => keyOf(x.item_code) === keyOf(code));
-  const afterChange = () => { count = rows.filter(isNeed).length; document.querySelectorAll("[data-oc-badge]").forEach(el => el.innerHTML = badge()); draw(); };
+  const afterChange = () => { count = rows.filter(isNeed).length; newCount = rows.filter(isNew).length; document.querySelectorAll("[data-oc-badge]").forEach(el => el.innerHTML = badge()); draw(); };
 
   async function act(a, code, btn) {
     const r = rows.find(x => x.item_code === code); if (!r) return;
     if (a === "ex" || a === "unex") return toggleExclude(r, btn);
     if (a === "order") return openOrder(r);
+    if (a === "hold" || a === "unhold") {
+      btn.disabled = true;
+      const { error } = a === "hold"
+        ? await sb.from("order_check_holds").upsert({ item_code: r.item_code, item_name: r.item_name, held_at: new Date().toISOString(), need_at_hold: r.need_qty })
+        : await sb.from("order_check_holds").delete().in("item_code", [code, keyOf(code)]);
+      if (error) { btn.disabled = false; return alert("저장 실패: " + error.message); }
+      sameItem(code).forEach(x => Object.assign(x, a === "hold" ? { held: true, held_at: new Date().toISOString(), need_at_hold: r.need_qty } : { held: false, held_at: null, need_at_hold: null }));
+      return afterChange();
+    }
     if (a === "unorder") {
       if (!confirm(`'${r.item_name}' 을(를) 다시 발주 체크 대상으로 돌릴까요?`)) return;
       btn.disabled = true;
@@ -187,6 +205,7 @@ aside .sm a .oc-b{margin-left:auto}
       const row = { item_code: r.item_code, item_name: r.item_name, ordered_at: new Date().toISOString(), ordered_qty: q === "" ? null : Number(q), stock_at_order: r.current_stock, memo: memo || null };
       const { error } = await sb.from("order_check_ordered").upsert(row);
       if (error) return alert("저장 실패: " + error.message);
+      if (r.held) { await sb.from("order_check_holds").delete().in("item_code", [r.item_code, keyOf(r.item_code)]); sameItem(r.item_code).forEach(x => x.held = false); }
       sameItem(r.item_code).forEach(x => Object.assign(x, { ordered: true, ordered_at: row.ordered_at, ordered_qty: row.ordered_qty, stock_at_order: row.stock_at_order, order_memo: row.memo }));
       ov.remove(); afterChange();
     };
@@ -199,6 +218,7 @@ aside .sm a .oc-b{margin-left:auto}
       : await sb.from("order_check_excludes").upsert({ item_code: r.item_code, item_name: r.item_name });
     if (error) { btn.disabled = false; return alert("저장 실패: " + error.message); }
     const v = !r.excluded;
+    if (v && r.held) { await sb.from("order_check_holds").delete().in("item_code", [r.item_code, keyOf(r.item_code)]); sameItem(r.item_code).forEach(x => x.held = false); }
     sameItem(r.item_code).forEach(x => x.excluded = v);
     afterChange();
   }
@@ -228,7 +248,7 @@ aside .sm a .oc-b{margin-left:auto}
     const data = lists()[tab].map(r => ({
       품목코드: r.item_code, 품목명: r.item_name, 현재고: r.current_stock, 일평균판매: Number(r.daily_avg),
       남은일수: r.current_stock == null ? null : Number(r.days_left), 목표일수: r.target_days,
-      발주필요량: r.current_stock == null ? null : Number(r.need_qty), 상태: r.excluded ? "제외" : r.ordered ? "발주 진행 중" : "",
+      발주필요량: r.current_stock == null ? null : Number(r.need_qty), 상태: r.excluded ? "제외" : r.ordered ? "발주 진행 중" : r.held ? "보류" : isNew(r) ? "NEW" : "",
       발주일: r.ordered_at ? r.ordered_at.slice(0, 10) : "", 발주수량: r.ordered_qty ?? null, 발주당시재고: r.stock_at_order ?? null, 메모: r.order_memo ?? "",
     }));
     const wb = XLSX.utils.book_new();
