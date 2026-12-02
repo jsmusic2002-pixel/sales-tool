@@ -26,7 +26,7 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
 .oc-t td.n,.oc-t th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.oc-t td{white-space:normal}.oc-t .code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--mut)}
 .oc-need{color:#dc2626;font-weight:800}.oc-low{color:#b45309;font-weight:700}.oc-t tr.ex td{opacity:.45}
 .oc-new{display:inline-block;margin-left:3px;padding:0 4px;border-radius:99px;background:#f59e0b;color:#fff;font-size:8.5px;font-weight:800;line-height:15px;letter-spacing:.2px}
-.oc-hold{background:#facc15!important;color:#422006!important;border:0!important}.oc-unhold{background:#fef9c3!important;color:#854d0e!important;border:1px solid #fde047!important}.oc-ht{color:#a16207;font-weight:700;font-size:12px}
+.oc-hold{background:#facc15!important;color:#422006!important;border:0!important}.oc-unhold{background:#fef9c3!important;color:#854d0e!important;border:1px solid #fde047!important}.oc-ht{display:inline-block;margin-left:4px;padding:0 6px;border-radius:99px;background:#fde047;color:#713f12;font-size:10.5px;font-weight:800;line-height:17px;vertical-align:1px}
 .oc-in{color:#16a34a;font-weight:700;font-size:12px}.oc-btns{white-space:nowrap;display:flex;gap:6px;justify-content:flex-end}.oc-btns button{padding:4px 10px;font-size:12.5px}
 .oc-ov{position:fixed;inset:0;z-index:1000;background:rgba(10,12,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px}
 .oc-box{background:var(--card);color:var(--tx);border-radius:14px;padding:20px;width:min(420px,100%);box-shadow:0 20px 60px rgba(0,0,0,.35)}.oc-box h3{margin:0 0 14px}.oc-box label{margin-bottom:12px}.oc-box input{width:100%}`;
@@ -137,9 +137,9 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
     const day = t => t ? new Date(t).toLocaleDateString("ko-KR", { month: "2-digit", day: "2-digit" }) : "-";
     const btns = r => r.excluded ? `<button class="sub" data-a="unex" data-x="${H(r.item_code)}">다시 포함</button>`
       : r.ordered ? `<button class="sub" data-a="unorder" data-x="${H(r.item_code)}">감시 재개</button>`
+      : r.held ? `<button class="oc-unhold" data-a="unhold" data-x="${H(r.item_code)}" title="${H(day(r.held_at))} 보류 — 누르면 다시 NEW 로">보류 해제</button>`
       : `<button data-a="order" data-x="${H(r.item_code)}">발주함</button>`
-        + (r.held ? `<button class="oc-unhold" data-a="unhold" data-x="${H(r.item_code)}" title="${H(day(r.held_at))} 보류 — 누르면 다시 NEW 로">보류 해제</button>`
-                  : `<button class="oc-hold" data-a="hold" data-x="${H(r.item_code)}" title="감시는 계속하고 NEW 표시만 끔">보류</button>`)
+        + `<button class="oc-hold" data-a="hold" data-x="${H(r.item_code)}" title="감시는 계속하고 NEW 표시만 끔">보류</button>`
         + `<button class="del" data-a="ex" data-x="${H(r.item_code)}">제외</button>`;
     box.innerHTML = note + (tab === "ordered"
       ? `<table class="oc-t"><thead><tr><th>품목코드</th><th>품목명</th><th>발주일</th><th class="n">발주수량</th><th class="n">발주 당시 재고 → 현재고</th><th class="n">일평균판매</th><th>메모</th><th></th></tr></thead><tbody>
@@ -149,7 +149,7 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
         <td class="n">${num(r.daily_avg, 2)}</td><td>${H(r.order_memo)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}</tbody></table>`
       : `<table class="oc-t"><thead><tr><th>품목코드</th><th>품목명</th><th class="n">현재고</th><th class="n">일평균판매</th><th class="n">남은일수</th><th class="n">목표일수</th><th class="n">발주필요량</th><th></th></tr></thead><tbody>
-      ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}${r.ordered ? ` <span class="oc-in">· 발주 진행 중</span>` : r.held && !r.excluded ? ` <span class="oc-ht">· 보류</span>` : isNew(r) ? ` <span class="oc-new">NEW</span>` : ""}</td>
+      ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}${r.ordered ? ` <span class="oc-in">· 발주 진행 중</span>` : r.held && !r.excluded ? ` <span class="oc-ht">보류</span>` : isNew(r) ? ` <span class="oc-new">NEW</span>` : ""}</td>
         <td class="n">${r.current_stock == null ? `<span class="mut">미연결</span>` : num(r.current_stock)}</td>
         <td class="n">${num(r.daily_avg, 2)}</td>
         <td class="n ${r.current_stock != null && r.days_left != null && r.days_left < r.target_days ? "oc-low" : ""}">${r.current_stock == null || r.days_left == null ? "-" : num(r.days_left, 1) + "일"}</td>
