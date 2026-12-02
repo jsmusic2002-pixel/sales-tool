@@ -10,7 +10,8 @@
 import { chromium } from "playwright";
 
 const SUPABASE_URL = "https://lvquzchqohyaplqrnepc.supabase.co";
-const { ECOUNT_COM_CODE: COM, ECOUNT_ID: UID, ECOUNT_PW: PW, SUPABASE_SERVICE_ROLE_KEY: KEY } = process.env;
+const env = k => (process.env[k] ?? "").trim();   // 붙여넣을 때 섞인 앞뒤 공백·줄바꿈 제거
+const COM = env("ECOUNT_COM_CODE"), UID = env("ECOUNT_ID"), PW = env("ECOUNT_PW"), KEY = env("SUPABASE_SERVICE_ROLE_KEY").replace(/^["']|["']$/g, "");
 const MIN_DAYS = 90;          // 최소 수집 기간 (설정의 판매 기준 기간이 더 길면 그만큼)
 const CHUNK_DAYS = 31;        // 한 번에 조회할 기간 (조회 한도 5,000줄 대비)
 
