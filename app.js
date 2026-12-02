@@ -56,7 +56,7 @@ function shell(active, body) {
     const items = sec.items.map(([id, label]) => [PLUGINS.find(p => p.id === id), label]).filter(([p]) => p);
     return `<div class="sec c${n % 4}"><div class="sh"><div class="av ${sec.icon.length > 2 ? "n" : ""}">${esc(sec.icon)}</div><b>${esc(sec.title)}</b><small>${items.length}</small></div>${items.map(([p, l]) => progNav(p, l)).join("")}</div>`;
   }).join("");
-  app.innerHTML = `<div class="layout"><aside><a href="#/home" class="brand" title="재고 알림 대시보드로 이동"><div class="logo">₩</div>매출 입력 변환</a>${nav}${window.UtilNav ? window.UtilNav(active) : ""}
+  app.innerHTML = `<div class="layout"><aside><div class="brand"><a href="#/home" class="bt" title="홈(재고 알림 대시보드)으로 이동"><div class="logo">📈</div>영업팀 업무 허브</a><a href="#/home" class="homebtn" title="홈으로">HOME</a></div>${nav}${window.UtilNav ? window.UtilNav(active) : ""}
     <div class="me">${esc(user.email.split("@")[0])} · <a href="#" id="out">로그아웃</a></div></aside><main><div id="toast"></div>${body}</main></div>`;
   $("#out").onclick = e => { e.preventDefault(); sb.auth.signOut(); };
 }
