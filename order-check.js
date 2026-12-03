@@ -29,7 +29,8 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
 .oc-hold{background:#facc15!important;color:#422006!important;border:0!important}.oc-unhold{background:#fef9c3!important;color:#854d0e!important;border:1px solid #fde047!important}.oc-ht{display:inline-block;margin-left:4px;padding:0 6px;border-radius:99px;background:#fde047;color:#713f12;font-size:10.5px;font-weight:800;line-height:17px;vertical-align:1px}
 .oc-in{color:#16a34a;font-weight:700;font-size:12px}.oc-btns{white-space:nowrap;display:flex;gap:6px;justify-content:flex-end}.oc-btns button{padding:4px 10px;font-size:12.5px}
 .oc-ov{position:fixed;inset:0;z-index:1000;background:rgba(10,12,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px}
-.oc-box{background:var(--card);color:var(--tx);border-radius:14px;padding:20px;width:min(420px,100%);box-shadow:0 20px 60px rgba(0,0,0,.35)}.oc-box h3{margin:0 0 14px}.oc-box label{margin-bottom:12px}.oc-box input{width:100%}`;
+.oc-box{background:var(--card);color:var(--tx);border-radius:14px;padding:20px;width:min(420px,100%);box-shadow:0 20px 60px rgba(0,0,0,.35)}.oc-box h3{margin:0 0 14px}.oc-box label{margin-bottom:12px}.oc-box input{width:100%}
+.oc-t th[data-k]{cursor:pointer;user-select:none;white-space:nowrap}.oc-t th[data-k]:hover{color:var(--tx)}.oc-t th .oc-s{display:inline-block;min-width:10px;margin-left:3px;font-size:10px;color:var(--pri)}`;
   document.head.append(css);
 
   // ---------- 데이터 ----------
@@ -76,6 +77,30 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
 
   // ---------- 화면 ----------
   let rows = [], cfg = { lookback_days: 90, target_days: 90 }, tab = "need", q = "";
+
+  // ---------- 정렬 (탭마다 따로 기억 · 열 제목 클릭: ▲오름차순 → ▼내림차순 → 기본 순서) ----------
+  const sortBy = {};
+  const nOrNull = v => v == null || v === "" ? null : Number(v);
+  const SORT_VAL = {
+    item_code: r => String(r.item_code ?? ""), item_name: r => String(r.item_name ?? ""),
+    current_stock: r => nOrNull(r.current_stock), daily_avg: r => nOrNull(r.daily_avg),
+    days_left: r => r.current_stock == null ? null : nOrNull(r.days_left), target_days: r => nOrNull(r.target_days),
+    need_qty: r => r.current_stock == null ? null : nOrNull(r.need_qty),
+    ordered_at: r => r.ordered_at || null, ordered_qty: r => nOrNull(r.ordered_qty), order_memo: r => r.order_memo || null,
+  };
+  const sorted = (list, t = tab) => {
+    const st = sortBy[t]; if (!st || !SORT_VAL[st.k]) return list;
+    const f = SORT_VAL[st.k];
+    return [...list].sort((a, b) => {
+      const x = f(a), y = f(b);
+      if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;   // 빈 값은 항상 맨 아래
+      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko", { numeric: true })) * st.d;
+    });
+  };
+  const th = (k, label, n) => {
+    const st = sortBy[tab], on = st && st.k === k;
+    return `<th data-k="${k}"${n ? ' class="n"' : ""} title="눌러서 정렬">${label}<span class="oc-s">${on ? (st.d > 0 ? "▲" : "▼") : ""}</span></th>`;
+  };
   async function view(shell) {
     shell("util/order", `<div class="oc-top"><h2>발주 체크</h2>
       <input id="oc-q" placeholder="품목코드·품목명 검색" style="width:220px">
@@ -130,7 +155,7 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
     const rs = L.ordered.filter(restocked).length;
     t.innerHTML = TABS.map(([k, n]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${n} ${num(L[k].length)}${k === "ordered" && rs ? ` · 입고 ${rs}` : ""}${k === "need" && newCount ? ` · NEW ${newCount}` : ""}</button>`).join("");
     t.querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
-    const list = L[tab].filter(r => !q || String(r.item_code).toLowerCase().includes(q) || String(r.item_name).toLowerCase().includes(q));
+    const list = sorted(L[tab].filter(r => !q || String(r.item_code).toLowerCase().includes(q) || String(r.item_name).toLowerCase().includes(q)));
     const note = tab === "nostock" ? `<p class="mut" style="font-size:12.5px;margin:0 0 8px">DADA-ERP에서 같은 바코드를 찾지 못한 품목이에요. 현재고를 몰라서 발주 필요 건수에는 넣지 않아요. 필요 없는 품목이면 제외하세요.</p>`
       : tab === "ordered" ? `<p class="mut" style="font-size:12.5px;margin:0 0 8px">발주한 품목은 재입고될 때까지 알림 숫자에서 빠져요. 입고가 끝나면 <b>감시 재개</b>를 눌러 다시 발주 체크 대상으로 돌려 주세요. 발주 당시보다 재고가 늘면 <span class="oc-in">▲ 입고됨</span>이 표시돼요.</p>` : "";
     if (!list.length) { box.innerHTML = note + `<div class="mut" style="padding:20px 0;text-align:center">${tab === "need" ? "발주가 필요한 품목이 없어요 👍" : tab === "ordered" ? "발주 진행 중인 품목이 없어요." : "해당하는 품목이 없어요."}</div>`; return; }
@@ -142,13 +167,13 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
         + `<button class="oc-hold" data-a="hold" data-x="${H(r.item_code)}" title="감시는 계속하고 NEW 표시만 끔">보류</button>`
         + `<button class="del" data-a="ex" data-x="${H(r.item_code)}">제외</button>`;
     box.innerHTML = note + (tab === "ordered"
-      ? `<table class="oc-t"><thead><tr><th>품목코드</th><th>품목명</th><th>발주일</th><th class="n">발주수량</th><th class="n">발주 당시 재고 → 현재고</th><th class="n">일평균판매</th><th>메모</th><th></th></tr></thead><tbody>
+      ? `<table class="oc-t"><thead><tr>${th("item_code", "품목코드")}${th("item_name", "품목명")}${th("ordered_at", "발주일")}${th("ordered_qty", "발주수량", 1)}${th("current_stock", "발주 당시 재고 → 현재고", 1)}${th("daily_avg", "일평균판매", 1)}${th("order_memo", "메모")}<th></th></tr></thead><tbody>
       ${list.map(r => `<tr><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}</td><td>${day(r.ordered_at)}</td>
         <td class="n">${num(r.ordered_qty)}</td>
         <td class="n">${num(r.stock_at_order)} → <b>${r.current_stock == null ? "-" : num(r.current_stock)}</b>${restocked(r) ? ` <span class="oc-in">▲ 입고됨</span>` : ""}</td>
         <td class="n">${num(r.daily_avg, 2)}</td><td>${H(r.order_memo)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}</tbody></table>`
-      : `<table class="oc-t"><thead><tr><th>품목코드</th><th>품목명</th><th class="n">현재고</th><th class="n">일평균판매</th><th class="n">남은일수</th><th class="n">목표일수</th><th class="n">발주필요량</th><th></th></tr></thead><tbody>
+      : `<table class="oc-t"><thead><tr>${th("item_code", "품목코드")}${th("item_name", "품목명")}${th("current_stock", "현재고", 1)}${th("daily_avg", "일평균판매", 1)}${th("days_left", "남은일수", 1)}${th("target_days", "목표일수", 1)}${th("need_qty", "발주필요량", 1)}<th></th></tr></thead><tbody>
       ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}${r.ordered ? ` <span class="oc-in">· 발주 진행 중</span>` : r.held && !r.excluded ? ` <span class="oc-ht">보류</span>` : isNew(r) ? ` <span class="oc-new">NEW</span>` : ""}</td>
         <td class="n">${r.current_stock == null ? `<span class="mut">미연결</span>` : num(r.current_stock)}</td>
         <td class="n">${num(r.daily_avg, 2)}</td>
@@ -156,8 +181,13 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
         <td class="n">${num(r.target_days)}일</td>
         <td class="n ${isNeed(r) ? "oc-need" : ""}">${r.current_stock == null ? "-" : num(r.need_qty)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}
-      </tbody></table>`) + `<div class="mut" style="font-size:12px;margin-top:8px">${num(list.length)}개 품목</div>`;
+      </tbody></table>`) + `<div class="mut" style="font-size:12px;margin-top:8px">${num(list.length)}개 품목 · 열 제목을 누르면 정렬돼요 (▲ 오름차순 → ▼ 내림차순 → 기본 순서)</div>`;
     box.querySelectorAll("button[data-a]").forEach(b => b.onclick = () => act(b.dataset.a, b.dataset.x, b));
+    box.querySelectorAll("th[data-k]").forEach(h => h.onclick = () => {
+      const k = h.dataset.k, st = sortBy[tab];
+      sortBy[tab] = !st || st.k !== k ? { k, d: 1 } : st.d === 1 ? { k, d: -1 } : null;
+      draw();
+    });
   }
 
   const keyOf = s => String(s).replace(/^0+/, "");
@@ -245,7 +275,7 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
 
   function saveXlsx() {
     const name = TABS.find(t => t[0] === tab)[1];
-    const data = lists()[tab].map(r => ({
+    const data = sorted(lists()[tab]).map(r => ({
       품목코드: r.item_code, 품목명: r.item_name, 현재고: r.current_stock, 일평균판매: Number(r.daily_avg),
       남은일수: r.current_stock == null ? null : Number(r.days_left), 목표일수: r.target_days,
       발주필요량: r.current_stock == null ? null : Number(r.need_qty), 상태: r.excluded ? "제외" : r.ordered ? "발주 진행 중" : r.held ? "보류" : isNew(r) ? "NEW" : "",
