@@ -171,13 +171,13 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
       ${list.map(r => `<tr><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}</td><td>${day(r.ordered_at)}</td>
         <td class="n">${num(r.ordered_qty)}</td>
         <td class="n">${num(r.stock_at_order)} → <b>${r.current_stock == null ? "-" : num(r.current_stock)}</b>${restocked(r) ? ` <span class="oc-in">▲ 입고됨</span>` : ""}</td>
-        <td class="n">${num(r.daily_avg, 2)}</td><td>${H(r.order_memo)}</td>
+        <td class="n">${num(r.daily_avg)}</td><td>${H(r.order_memo)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}</tbody></table>`
       : `<table class="oc-t"><thead><tr>${th("item_code", "품목코드")}${th("item_name", "품목명")}${th("current_stock", "현재고", 1)}${th("daily_avg", "일평균판매", 1)}${th("days_left", "남은일수", 1)}${th("target_days", "목표일수", 1)}${th("need_qty", "발주필요량", 1)}<th></th></tr></thead><tbody>
       ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}${r.ordered ? ` <span class="oc-in">· 발주 진행 중</span>` : r.held && !r.excluded ? ` <span class="oc-ht">보류</span>` : isNew(r) ? ` <span class="oc-new">NEW</span>` : ""}</td>
         <td class="n">${r.current_stock == null ? `<span class="mut">미연결</span>` : num(r.current_stock)}</td>
-        <td class="n">${num(r.daily_avg, 2)}</td>
-        <td class="n ${r.current_stock != null && r.days_left != null && r.days_left < r.target_days ? "oc-low" : ""}">${r.current_stock == null || r.days_left == null ? "-" : num(r.days_left, 1) + "일"}</td>
+        <td class="n">${num(r.daily_avg)}</td>
+        <td class="n ${r.current_stock != null && r.days_left != null && r.days_left < r.target_days ? "oc-low" : ""}">${r.current_stock == null || r.days_left == null ? "-" : num(r.days_left) + "일"}</td>
         <td class="n">${num(r.target_days)}일</td>
         <td class="n ${isNeed(r) ? "oc-need" : ""}">${r.current_stock == null ? "-" : num(r.need_qty)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}
@@ -276,9 +276,9 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
   function saveXlsx() {
     const name = TABS.find(t => t[0] === tab)[1];
     const data = sorted(lists()[tab]).map(r => ({
-      품목코드: r.item_code, 품목명: r.item_name, 현재고: r.current_stock, 일평균판매: Number(r.daily_avg),
-      남은일수: r.current_stock == null ? null : Number(r.days_left), 목표일수: r.target_days,
-      발주필요량: r.current_stock == null ? null : Number(r.need_qty), 상태: r.excluded ? "제외" : r.ordered ? "발주 진행 중" : r.held ? "보류" : isNew(r) ? "NEW" : "",
+      품목코드: r.item_code, 품목명: r.item_name, 현재고: r.current_stock, 일평균판매: r.daily_avg == null ? null : Math.round(Number(r.daily_avg)),
+      남은일수: r.current_stock == null || r.days_left == null ? null : Math.round(Number(r.days_left)), 목표일수: r.target_days,
+      발주필요량: r.current_stock == null || r.need_qty == null ? null : Math.round(Number(r.need_qty)), 상태: r.excluded ? "제외" : r.ordered ? "발주 진행 중" : r.held ? "보류" : isNew(r) ? "NEW" : "",
       발주일: r.ordered_at ? r.ordered_at.slice(0, 10) : "", 발주수량: r.ordered_qty ?? null, 발주당시재고: r.stock_at_order ?? null, 메모: r.order_memo ?? "",
     }));
     const wb = XLSX.utils.book_new();
