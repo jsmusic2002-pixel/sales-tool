@@ -167,23 +167,34 @@ async function renderErrs(p) {
     } catch (err) { cell.innerHTML = `<span class="err">불러오기 실패: ${esc(err.message || err)}</span>`; }
   });
 }
+// 엑셀 비밀번호: 이 탭 메모리에만 잠시 보관 (브라우저·서버 어디에도 저장 안 함, 새로고침하면 사라짐)
+const PW = {};
 function runView(p) {
   const today = new Date().toISOString().slice(0, 10);
   const prev = last && last.pid === p.id ? last : null;
   shell(p.id + "/run", `<h2>${esc(p.name)}</h2><div class="card"><div class="row">
-    ${(p.inputs || [{ id: "file", label: p.input }]).map(i => `<label style="flex:1 1 100%">${esc(i.label)}<input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}></label>`).join("")}
+    ${(p.inputs || [{ id: "file", label: p.input }]).map(i => `<label style="flex:1 1 100%">${esc(i.label)}${i.password ? `<span class="filepw"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><input type="password" id="pw_${i.id}" class="pwin" placeholder="🔒 엑셀 비밀번호 (걸려 있으면 입력)" autocomplete="new-password" value="${esc(PW[p.id + "/" + i.id] || "")}"></span>` : `<input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}>`}</label>`).join("")}
     <label>정산 날짜<input type="date" id="date" value="${today}"></label><button id="go">변환하기</button></div>
     <p class="mut" style="margin:12px 0 0">파일은 이 컴퓨터의 브라우저에서만 처리되며 서버로 전송되지 않습니다.</p></div><div id="res">${prev ? prev.html : ""}</div><div id="meta" class="metawrap"></div>${p.dashboard ? "" : `<div id="dash"></div>`}`);
   metaPanel(p);
+  document.querySelectorAll(".pwin").forEach(el => el.oninput = () => { PW[p.id + "/" + el.id.slice(3)] = el.value; });
   if (prev) { bindDownload(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
   $("#go").onclick = async () => {
     const specs = p.inputs || [{ id: "file", required: true }], date = $("#date").value.replace(/-/g, "");
     if (!date || specs.some(i => i.required && !$("#in_" + i.id).files.length)) return toast("필수 파일과 날짜를 선택하세요.", true);
     $("#go").disabled = true; toast("변환 중...");
     try {
-      const readBook = async f => {   // CSV 는 글자 깨짐 방지를 위해 직접 해석(UTF-8 → 안 되면 EUC-KR)
-        const buf = await f.arrayBuffer();
-        if (!/\.csv$/i.test(f.name)) return XLSX.read(buf, { type: "array" });
+      const readBook = async (f, pw) => {   // CSV 는 글자 깨짐 방지를 위해 직접 해석(UTF-8 → 안 되면 EUC-KR)
+        let buf = await f.arrayBuffer();
+        if (!/\.csv$/i.test(f.name)) {
+          if (window.OfficeCrypto && OfficeCrypto.isEncrypted(buf)) {   // 비밀번호가 걸린 엑셀 → 이 브라우저 안에서 풀어서 읽음
+            if (pw === undefined) throw new Error(`'${f.name}' 은(는) 비밀번호가 걸린 파일이에요. 엑셀에서 비밀번호를 해제해 저장한 뒤 올려 주세요.`);
+            if (!pw) throw new Error(`'${f.name}' 은(는) 비밀번호가 걸린 파일이에요. 파일 선택 옆 칸에 비밀번호를 입력해 주세요.`);
+            try { buf = await OfficeCrypto.decrypt(buf, pw); }
+            catch (e) { throw new Error(e.code === "WRONG_PASSWORD" ? `'${f.name}' 비밀번호가 맞지 않아요. 다시 확인해 주세요.` : `'${f.name}' 을(를) 열지 못했어요: ${e.message || e}`); }
+          }
+          return XLSX.read(buf, { type: "array" });
+        }
         let txt; try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { txt = new TextDecoder("euc-kr").decode(buf); }
         return XLSX.read(txt.replace(/^\uFEFF/, ""), { type: "string" });
       };
@@ -194,9 +205,9 @@ function runView(p) {
         const seen = {}, keys = aoa[hi].map((h, i) => { let k = h == null || String(h).trim() === "" ? `__EMPTY_${i}` : String(h).trim(); const n = seen[k] = (seen[k] ?? -1) + 1; return n ? `${k}_${n}` : k; });
         return aoa.slice(hi + 1).filter(r => cnt(r)).map(r => Object.fromEntries(keys.map((k, i) => [k, r[i] ?? null])));
       };
-      const readFile = async f => ({ name: f.name, rows: sheetRows((wb => wb.Sheets[wb.SheetNames[0]])(await readBook(f))) });
+      const readFile = async (f, pw) => ({ name: f.name, rows: sheetRows((wb => wb.Sheets[wb.SheetNames[0]])(await readBook(f, pw))) });
       const inputs = {};
-      for (const i of specs) inputs[i.id] = await Promise.all([...$("#in_" + i.id).files].map(readFile));
+      for (const i of specs) { const pw = i.password ? ($("#pw_" + i.id)?.value || "") : undefined; inputs[i.id] = await Promise.all([...$("#in_" + i.id).files].map(f => readFile(f, pw))); }
       const rows = p.inputs ? null : inputs.file[0].rows;
       const maps = {};
       for (const t of p.tables) maps[t.ns] = Object.fromEntries((await fetchNs(`${p.id}/${t.ns}`)).map(r => [r.k, r.v]));
@@ -245,17 +256,30 @@ async function recordRun(p, date, files, n, errCount) {   // 변환 성공 시 �
 }
 async function metaPanel(p, onlyRuns) {
   const host = $("#meta"); if (!host) return;
-  let runs = [], memo = "";
-  try { for (const r of await fetchNs(`${p.id}/_meta`)) { if (r.k === "runs") runs = r.v; if (r.k === "memo") memo = r.v[0] || ""; } } catch (e) { host.innerHTML = `<div class="card mut">작업 기록을 불러오지 못했습니다: ${esc(e.message || e)}</div>`; return; }
+  let runs = [], memo = "", mstyle = {};
+  try { for (const r of await fetchNs(`${p.id}/_meta`)) { if (r.k === "runs") runs = r.v; if (r.k === "memo") memo = r.v[0] || ""; if (r.k === "memo_style") mstyle = r.v[0] || {}; } } catch (e) { host.innerHTML = `<div class="card mut">작업 기록을 불러오지 못했습니다: ${esc(e.message || e)}</div>`; return; }
   const runsHtml = runs.length ? `<div class="lastrun"><div><span class="lb">마지막 업로드</span><b>${fmtT(runs[0].t)}</b></div><div><span class="lb">정산 날짜</span><b class="hl">${fmtD(runs[0].d)} (${dow(runs[0].d)})</b></div><div><span class="lb">변환 행수</span><b>${runs[0].n}행${runs[0].e ? ` <span class="err">· 미매칭 ${runs[0].e}</span>` : ""}</b></div></div>
     ${runs[0].f && runs[0].f.length ? `<div class="mut" style="margin:6px 0 0;font-size:12px;word-break:break-all">${esc(runs[0].f.join(", "))}</div>` : ""}
     ${runs.length > 1 ? `<table class="runlog"><tr><th>업로드 일시</th><th>정산 날짜</th><th>행수</th></tr>${runs.slice(1, 6).map(r => `<tr><td>${fmtT(r.t)}</td><td>${fmtD(r.d)} (${dow(r.d)})</td><td>${r.n}</td></tr>`).join("")}</table>` : ""}`
     : `<p class="mut" style="margin:0">아직 변환 기록이 없습니다. 파일을 변환하면 여기에 업로드 일시와 정산 날짜가 남습니다.</p>`;
   if (onlyRuns && $("#runs")) { $("#runs").innerHTML = runsHtml; return; }
   host.innerHTML = `<div class="metagrid"><div class="card"><h3>🕘 최근 작업</h3><div id="runs">${runsHtml}</div></div>
-    <div class="card"><h3>📝 메모 <span id="memost" class="mut" style="font-weight:400;font-size:12px;margin-left:6px"></span></h3>
+    <div class="card"><h3>📝 메모 <span id="memost" class="mut" style="font-weight:400;font-size:12px;margin-left:6px"></span>
+      <span class="memocol"><label title="메모 배경색">배경<input type="color" id="memobg"></label><label title="메모 글자색">글자<input type="color" id="memofg"></label><button type="button" class="sub" id="memoreset" title="기본 색으로 되돌리기">기본</button></span></h3>
     <textarea id="memo" placeholder="자유롭게 적어두세요. 입력하면 자동으로 저장됩니다." spellcheck="false">${esc(memo)}</textarea></div></div>`;
   const ta = $("#memo"), st = $("#memost"); let timer = null, dirty = false;
+  // 메모 배경·글자 색 (프로그램별로 저장, 모든 직원 공통)
+  const MEMO_BG = "#fffef6", MEMO_FG = "#16181d", hex = v => /^#[0-9a-f]{6}$/i.test(v || "") ? v : null;
+  const paint = () => { ta.style.background = hex(mstyle.bg) || ""; ta.style.color = hex(mstyle.fg) || ""; $("#memobg").value = hex(mstyle.bg) || MEMO_BG; $("#memofg").value = hex(mstyle.fg) || MEMO_FG; };
+  const saveStyle = async () => {
+    const { error } = await sb.from("lookup").upsert({ ns: `${p.id}/_meta`, k: "memo_style", v: [mstyle] });
+    st.style.color = error ? "#c0392b" : ""; st.textContent = error ? "색상 저장 실패: " + error.message : "✓ 색상 저장됨";
+  };
+  paint();
+  $("#memobg").oninput = e => { mstyle = { ...mstyle, bg: e.target.value }; paint(); };
+  $("#memofg").oninput = e => { mstyle = { ...mstyle, fg: e.target.value }; paint(); };
+  $("#memobg").onchange = $("#memofg").onchange = saveStyle;
+  $("#memoreset").onclick = () => { mstyle = {}; paint(); saveStyle(); };
   const save = async () => {
     clearTimeout(timer); if (!dirty) return; dirty = false; st.textContent = "저장 중…";
     const { error } = await sb.from("lookup").upsert({ ns: `${p.id}/_meta`, k: "memo", v: [ta.value] });
