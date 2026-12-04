@@ -18,6 +18,8 @@
   const RED = "#C1272D";
   const H = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const won = n => (Math.round(+n || 0)).toLocaleString("ko-KR");
+  // 입력창용 천 단위 콤마 (소수점 입력은 그대로 유지)
+  const fmtN = v => { if (v === "" || v == null) return ""; const [a, b] = String(v).split("."); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (b !== undefined ? "." + b : ""); };
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const korDate = s => s ? `${s.slice(0, 4)}년 ${+s.slice(5, 7)}월 ${+s.slice(8, 10)}일` : "";
   const newId = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `Q${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
@@ -52,8 +54,9 @@
   // ---------- 금액 계산 (기존 엑셀과 동일: 단가는 VAT 포함, 원 단위 반올림) ----------
   const calc = it => {
     const q = +it.qty || 0, p = +it.price || 0;
-    const supply = Q.vatIncl ? Math.round(p / 1.1 * q) : Math.round(p * q);
-    const tax = Math.round(supply * 0.1);
+    // VAT 포함 단가: 합계 = 수량×단가 그대로, 공급가액 = 합계/1.1 반올림, 세액 = 합계 − 공급가액 (합계가 항상 수량×단가와 일치)
+    if (Q.vatIncl) { const total = Math.round(p * q), supply = Math.round(total / 1.1); return { supply, tax: total - supply, total }; }
+    const supply = Math.round(p * q), tax = Math.round(supply * 0.1);
     return { supply, tax, total: supply + tax };
   };
   const totals = () => Q.items.filter(it => it.name || it.sku).reduce((a, it) => { const c = calc(it); a.supply += c.supply; a.tax += c.tax; a.total += c.total; return a; }, { supply: 0, tax: 0, total: 0 });
@@ -285,19 +288,23 @@
       <td class="mut" style="text-align:center">${i + 1}</td>
       <td><input data-i="${i}" data-f="name" value="${H(it.name)}" placeholder="품명">${it.sku ? `<div class="sku">SKU ${H(it.sku)}</div>` : ""}</td>
       <td><input data-i="${i}" data-f="barcode" value="${H(it.barcode)}" placeholder="바코드"></td>
-      <td><input class="n" data-i="${i}" data-f="qty" value="${H(it.qty)}" inputmode="numeric"></td>
-      <td><input class="n" data-i="${i}" data-f="price" value="${H(it.price)}" inputmode="numeric"></td>
+      <td><input class="n" data-i="${i}" data-f="qty" value="${H(fmtN(it.qty))}" inputmode="numeric"></td>
+      <td><input class="n" data-i="${i}" data-f="price" value="${H(fmtN(it.price))}" inputmode="numeric"></td>
       <td style="text-align:right" data-tot="${i}">${it.name || it.sku ? won(calc(it).total) : ""}</td>
       <td class="ctl">${it.sku ? `<button type="button" data-h="${i}" title="이 SKU의 과거 견적 이력">이력</button>` : ""}<button type="button" data-up="${i}" title="위로">↑</button><button type="button" data-dn="${i}" title="아래로">↓</button><button type="button" data-x="${i}" title="삭제" style="color:var(--err)">✕</button></td></tr>
       ${openHist === i && it.sku ? `<tr class="hist"><td></td><td colspan="6" id="qf-hist">이력 불러오는 중...</td></tr>` : ""}`).join("");
     tb.querySelectorAll("input").forEach(el => el.oninput = () => {
       const i = +el.dataset.i, f = el.dataset.f; let v = el.value;
-      if (f === "qty" || f === "price") v = v.replace(/[^\d.]/g, "");
+      if (f === "qty" || f === "price") {
+        const nd = v.slice(0, el.selectionStart).replace(/[^\d.]/g, "").length;
+        v = v.replace(/[^\d.]/g, ""); const s = fmtN(v);
+        if (el.value !== s) { el.value = s; let k = 0, p = 0; while (p < s.length && k < nd) { if (s[p] !== ",") k++; p++; } el.setSelectionRange(p, p); }
+      }
       Q.items[i][f] = v; const td = tb.querySelector(`[data-tot="${i}"]`); const it = Q.items[i];
       if (td) td.textContent = it.name || it.sku ? won(calc(it).total) : "";
       drawTotal(); touch();
     });
-    tb.querySelectorAll("input.n").forEach(el => el.onblur = () => { const v = Q.items[+el.dataset.i][el.dataset.f]; el.value = v; });
+    tb.querySelectorAll("input.n").forEach(el => el.onblur = () => { el.value = fmtN(Q.items[+el.dataset.i][el.dataset.f]); });
     tb.querySelectorAll("[data-h]").forEach(b => b.onclick = () => drawItems(openHist === +b.dataset.h ? -1 : +b.dataset.h));
     tb.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { Q.items.splice(+b.dataset.x, 1); if (!Q.items.length) Q.items.push({ sku: "", name: "", barcode: "", qty: "", price: "" }); openHist = -1; drawItems(); touch(); });
     tb.querySelectorAll("[data-up]").forEach(b => b.onclick = () => { const i = +b.dataset.up; if (i > 0) { [Q.items[i - 1], Q.items[i]] = [Q.items[i], Q.items[i - 1]]; openHist = -1; drawItems(); touch(); } });
@@ -476,8 +483,8 @@
         ws.getCell(`D${r}`).value = it && it.barcode ? String(it.barcode) : null;
         ws.getCell(`E${r}`).value = it && it.qty !== "" ? +it.qty : null;
         ws.getCell(`F${r}`).value = it && it.price !== "" ? +it.price : null;
-        ws.getCell(`G${r}`).value = { formula: Q.vatIncl ? `IF(C${r}="","",ROUND(F${r}/1.1*E${r},0))` : `IF(C${r}="","",ROUND(F${r}*E${r},0))`, result: c ? c.supply : "" };
-        ws.getCell(`H${r}`).value = { formula: `IF(C${r}="","",ROUND(G${r}*0.1,0))`, result: c ? c.tax : "" };
+        ws.getCell(`G${r}`).value = { formula: Q.vatIncl ? `IF(C${r}="","",ROUND(ROUND(F${r}*E${r},0)/1.1,0))` : `IF(C${r}="","",ROUND(F${r}*E${r},0))`, result: c ? c.supply : "" };
+        ws.getCell(`H${r}`).value = { formula: Q.vatIncl ? `IF(C${r}="","",ROUND(F${r}*E${r},0)-G${r})` : `IF(C${r}="","",ROUND(G${r}*0.1,0))`, result: c ? c.tax : "" };
         ws.getCell(`I${r}`).value = { formula: `IF(C${r}="","",G${r}+H${r})`, result: c ? c.total : "" };
         for (let col = 2; col <= 9; col++) { const x = ws.getCell(r, col); x.border = box; x.font = F({ size: 9.5, bold: col === 9, color: { argb: col === 2 ? "FF7F7F7F" : "FF222222" } }); x.alignment = col === 3 ? L : col <= 4 ? C : R; if (col >= 5) x.numFmt = col <= 6 ? "#,##0" : money; }
       }
