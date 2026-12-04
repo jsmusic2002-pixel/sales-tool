@@ -39,6 +39,7 @@
   let A = {};              // 이미지 자산 {logo, seal, bizreg, bank}
   let Q = null;            // 편집 중인 견적
   let list = [];           // 저장된 견적 목록
+  let lpage = 1;           // 견적 기록 페이지 (100건 단위)
   let master = [];         // 기초자료
   let barcodes = {};       // SKU → 직접 입력 바코드
   let dirty = false;
@@ -81,6 +82,11 @@
 .qt-slot-in{display:grid;gap:8px}.qt-slot-in>div{border:1px dashed var(--line);border-radius:8px;padding:8px}
 .qt-slot-in img{max-width:100%;max-height:90px;display:block;margin:4px 0}
 .qt-list td{font-size:13px}.qt-list tr:hover td{background:var(--pri2)}
+.qt-cbox{position:relative}.qt-cdd{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);max-height:260px;overflow:auto;padding:4px;display:none;font-size:13px;font-weight:400}
+.qt-cdd.on{display:block}.qt-cdd .o{padding:6px 10px;border-radius:6px;cursor:pointer;display:flex;gap:8px;align-items:center;color:var(--tx)}.qt-cdd .o.hl,.qt-cdd .o:hover{background:var(--pri2)}
+.qt-cdd .o small{margin-left:auto;color:var(--mut);font-size:11.5px;white-space:nowrap}.qt-cdd .e{padding:8px 10px;color:var(--mut);font-size:12.5px}
+.qt-pager{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;align-items:center;margin-top:10px}.qt-pager button{min-width:32px;padding:4px 8px;font-size:12.5px;background:none;color:var(--tx);border:1px solid var(--line)}
+.qt-pager button.on{background:var(--pri);color:#fff;border-color:var(--pri)}.qt-pager button:disabled{opacity:.4;cursor:default}.qt-pager .gap{padding:0 2px;color:var(--mut)}
 .qt-ov{position:fixed;inset:0;z-index:1000;background:rgba(10,12,20,.55);display:flex;justify-content:center;align-items:flex-start;padding:4vh 16px;overflow:auto}
 .qt-modal{background:var(--card);color:var(--tx);border-radius:14px;width:min(760px,100%);padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .qt-modal h3{margin:0 0 12px}.qt-modal .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}.qt-modal input,.qt-modal textarea{width:100%}
@@ -214,7 +220,7 @@
         <div class="qt-prev"><div class="zoomer">미리보기 <input type="range" id="qt-zoom" min="0.4" max="1" step="0.02" value="${zoom}" style="width:120px"> <span id="qt-zv">${Math.round(zoom * 100)}%</span></div>
         <div id="qt-over"></div><div id="qt-print" style="zoom:${zoom}"></div></div></div>
       <div class="card" style="margin-top:16px"><h3 style="margin:0 0 10px;font-size:15px">견적 기록 <span class="mut" style="font-weight:400;font-size:12.5px">${list.length}건</span></h3>
-        <input id="qt-lq" placeholder="업체명 · 품명 · SKU 검색" style="width:100%;margin-bottom:8px"><div class="wrap"><table class="qt-list"><thead><tr><th>견적일</th><th>업체명</th><th>품목</th><th style="text-align:right">합계 (VAT포함)</th><th></th></tr></thead><tbody id="qt-lrows"></tbody></table></div></div>`;
+        <input id="qt-lq" placeholder="업체명 · 품명 · SKU 검색" style="width:100%;margin-bottom:8px"><div class="wrap"><table class="qt-list"><thead><tr><th>견적일</th><th>업체명</th><th>품목</th><th style="text-align:right">합계 (VAT포함)</th><th></th></tr></thead><tbody id="qt-lrows"></tbody></table></div><div class="qt-pager" id="qt-pager"></div></div>`;
     $("#qt-zoom").oninput = e => { zoom = +e.target.value; $("#qt-print").style.zoom = zoom; $("#qt-zv").textContent = Math.round(zoom * 100) + "%"; localStorage.setItem("qt-zoom", zoom); };
     $("#qt-save").onclick = save;
     $("#qt-xlsx").onclick = exportXlsx;
@@ -222,19 +228,22 @@
     $("#qt-new").onclick = () => { if (dirty && !confirm("저장하지 않은 내용이 있습니다. 새 견적을 시작할까요?")) return; Q = blankQuote(); dirty = false; render(); };
     $("#qt-copy").onclick = () => { Q = JSON.parse(JSON.stringify(Q)); Q.id = null; Q.itemKeys = []; Q.date = today(); dirty = true; render(); toast("복사했습니다. 업체명·날짜를 확인하고 저장하세요."); };
     $("#qt-set").onclick = settingsModal;
-    $("#qt-lq").oninput = drawList;
+    $("#qt-lq").oninput = () => { lpage = 1; drawList(); };
     renderForm(); renderPreview(); drawList();
   }
   const touch = () => { dirty = true; const st = $("#qt-st"); if (st) st.textContent = (Q.id ? `편집 중: ${Q.id}` : "새 견적") + " · 저장 안 됨"; renderPreview(); };
 
   // ---------- 입력 폼 ----------
   function renderForm() {
-    const customers = [...new Set(list.map(q => q.customer).filter(Boolean))];
+    // 수신 업체 목록: 가나다순 + 견적 건수·최근 견적일
+    const cmap = {}; list.forEach(q => { if (!q.customer) return; const c = cmap[q.customer] || (cmap[q.customer] = { n: 0, last: "" }); c.n++; if (q.date > c.last) c.last = q.date; });
+    const ckey = c => c.replace(/^[\s\-]*(\(주\)|㈜|\(유\)|주식회사|유한회사)?\s*/, "") || "\uffff";
+    const customers = Object.keys(cmap).sort((a, b) => ckey(a).localeCompare(ckey(b), "ko") || a.localeCompare(b, "ko"));
     const f = $("#qt-form");
     f.innerHTML = `
       <div class="card"><h3>견적 정보</h3><div class="row">
         <label style="flex:0 0 160px">견적일<input type="date" id="qf-date" value="${H(Q.date)}" style="width:100%"></label>
-        <label style="flex:1 1 220px">수신 업체명 (귀하 자동)<input id="qf-cust" list="qf-custs" value="${H(Q.customer)}" style="width:100%" autocomplete="off"><datalist id="qf-custs">${customers.map(c => `<option value="${H(c)}">`).join("")}</datalist></label>
+        <label class="qt-cbox" style="flex:1 1 220px">수신 업체명 (귀하 자동)<input id="qf-cust" value="${H(Q.customer)}" style="width:100%" autocomplete="off" placeholder="업체명 입력 또는 목록에서 선택"><div class="qt-cdd" id="qf-cdd"></div></label>
         <label style="flex:0 0 150px">단가 기준<select id="qf-vat" style="width:100%"><option value="1" ${Q.vatIncl ? "selected" : ""}>VAT 포함 단가</option><option value="0" ${Q.vatIncl ? "" : "selected"}>VAT 별도 단가</option></select></label>
       </div></div>
       <div class="card"><h3>품목 <span class="sp"></span><span class="mut" style="font-weight:400;font-size:12px">이카운트 기초자료 ${master.length.toLocaleString()}개</span></h3>
@@ -249,6 +258,7 @@
         <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;color:var(--tx);margin-top:6px"><input type="checkbox" id="qf-ak" ${Q.attachBank ? "checked" : ""} style="margin:0">3장 통장사본 ${A.bank ? "" : `<span class="err" style="font-size:12px">(이미지 없음 — 양식 설정에서 올려주세요)</span>`}</label></div>`;
     $("#qf-date").oninput = e => { Q.date = e.target.value; touch(); };
     $("#qf-cust").oninput = e => { Q.customer = e.target.value.trim(); touch(); drawItems(); };
+    bindCust(customers, cmap);
     $("#qf-vat").onchange = e => { Q.vatIncl = e.target.value === "1"; touch(); drawItems(); };
     $("#qf-add").onclick = () => { Q.items.push({ sku: "", name: "", barcode: "", qty: "", price: "" }); drawItems(); touch(); };
     $("#qf-ic").onchange = e => { Q.imgCount = +e.target.value; drawImgs(); touch(); };
@@ -599,16 +609,52 @@
       toast("삭제했습니다.");
     } catch (e) { toast("삭제 실패: " + (e.message || e), true); }
   }
+  // 수신 업체명 드롭다운 (단어 일부만 맞아도 검색, 방향키·Enter 선택)
+  function bindCust(customers, cmap) {
+    const inp = $("#qf-cust"), dd = $("#qf-cdd"); if (!inp || !dd) return;
+    let hl = -1, shown = [];
+    const norm = s => String(s || "").toLowerCase().replace(/\s+/g, "");
+    const draw = () => {
+      const q = inp.value.trim().toLowerCase(), toks = q.split(/\s+/).filter(Boolean), qn = norm(q);
+      shown = !q ? customers : customers.filter(c => { const l = c.toLowerCase(); return toks.every(t => l.includes(t)) || norm(c).includes(qn); });
+      hl = -1;
+      dd.innerHTML = shown.length ? shown.map((c, i) => `<div class="o" data-i="${i}"><span>${H(c)}</span><small>${cmap[c].n}건 · ${H(cmap[c].last)}</small></div>`).join("")
+        : `<div class="e">${customers.length ? "일치하는 업체가 없습니다. 입력한 이름 그대로 저장됩니다." : "저장된 업체가 없습니다."}</div>`;
+      dd.classList.add("on");
+    };
+    const pick = i => { const c = shown[i]; if (c == null) return; inp.value = c; Q.customer = c; dd.classList.remove("on"); touch(); drawItems(); };
+    const mark = () => dd.querySelectorAll(".o").forEach((el, i) => { el.classList.toggle("hl", i === hl); if (i === hl) el.scrollIntoView({ block: "nearest" }); });
+    inp.addEventListener("focus", draw); inp.addEventListener("click", draw); inp.addEventListener("input", draw);
+    inp.addEventListener("blur", () => setTimeout(() => dd.classList.remove("on"), 150));
+    inp.addEventListener("keydown", e => {
+      if (!dd.classList.contains("on")) { if (e.key === "ArrowDown") draw(); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); hl = Math.min(shown.length - 1, hl + 1); mark(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); hl = Math.max(0, hl - 1); mark(); }
+      else if (e.key === "Enter" && hl >= 0) { e.preventDefault(); pick(hl); }
+      else if (e.key === "Escape") dd.classList.remove("on");
+    });
+    dd.addEventListener("mousedown", e => { e.preventDefault(); const o = e.target.closest(".o"); if (o) pick(+o.dataset.i); });
+  }
   function drawList() {
     const tb = $("#qt-lrows"); if (!tb) return;
     const f = ($("#qt-lq")?.value || "").toLowerCase().trim();
-    const rows = list.filter(q => !f || `${q.customer} ${q.items.map(it => it.name + " " + it.sku).join(" ")}`.toLowerCase().includes(f)).slice(0, 100);
+    const all = list.filter(q => !f || `${q.customer} ${q.items.map(it => it.name + " " + it.sku).join(" ")}`.toLowerCase().includes(f));
+    const pages = Math.max(1, Math.ceil(all.length / 100)); if (lpage > pages) lpage = pages; if (lpage < 1) lpage = 1;
+    const rows = all.slice((lpage - 1) * 100, lpage * 100);
     tb.innerHTML = rows.map(q => `<tr style="${q.id === Q.id ? "background:var(--pri2)" : ""}"><td style="white-space:nowrap">${H(q.date)}</td><td><b>${H(q.customer)}</b></td>
       <td class="mut" style="white-space:normal">${H(q.items[0] ? q.items[0].name : "")}${q.items.length > 1 ? ` 외 ${q.items.length - 1}건` : ""}</td><td style="text-align:right">${won(q.total)}</td>
       <td style="white-space:nowrap;width:1%"><button class="btn sm ghost" data-o="${H(q.id)}">불러오기</button> <button class="del" data-d="${H(q.id)}">삭제</button></td></tr>`).join("")
       || `<tr><td colspan="5" class="mut">${list.length ? "검색 결과가 없습니다." : "아직 저장된 견적이 없습니다."}</td></tr>`;
     tb.querySelectorAll("[data-o]").forEach(b => b.onclick = () => openQuote(b.dataset.o));
     tb.querySelectorAll("[data-d]").forEach(b => b.onclick = () => removeQuote(b.dataset.d));
+    // 페이지 번호 (100건 단위)
+    const pg = $("#qt-pager"); if (!pg) return;
+    if (pages <= 1) { pg.innerHTML = ""; return; }
+    const nums = []; for (let p = 1; p <= pages; p++) { if (p === 1 || p === pages || Math.abs(p - lpage) <= 3) nums.push(p); else if (nums[nums.length - 1] !== 0) nums.push(0); }
+    pg.innerHTML = `<button type="button" data-p="${lpage - 1}" ${lpage === 1 ? "disabled" : ""}>‹</button>`
+      + nums.map(p => p ? `<button type="button" data-p="${p}" class="${p === lpage ? "on" : ""}">${p}</button>` : `<span class="gap">…</span>`).join("")
+      + `<button type="button" data-p="${lpage + 1}" ${lpage === pages ? "disabled" : ""}>›</button><span class="mut" style="font-size:12px;margin-left:6px">${((lpage - 1) * 100 + 1).toLocaleString()}–${Math.min(lpage * 100, all.length).toLocaleString()} / ${all.length.toLocaleString()}건</span>`;
+    pg.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lpage = +b.dataset.p; drawList(); tb.closest(".card").scrollIntoView({ block: "start", behavior: "smooth" }); });
   }
 
   // ---------- 양식 설정 ----------
