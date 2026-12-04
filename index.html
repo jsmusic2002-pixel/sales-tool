@@ -48,8 +48,12 @@ aside .me{position:sticky;bottom:0;margin:auto -12px 0;padding:12px 18px 14px;ba
 .runlog{margin-top:12px;font-size:12px}.runlog th{font-weight:500;color:#8a90a6;text-align:left}
 #memo{flex:1;width:100%;min-height:150px;resize:vertical;box-sizing:border-box;padding:12px;border:1px solid #dfe2ee;border-radius:10px;background:#fffef6;font:inherit;line-height:1.55}
 #memo:focus{outline:2px solid #c7d2fe;border-color:#818cf8}
+.metagrid h3{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.memocol{margin-left:auto;display:inline-flex;gap:8px;align-items:center}
+.memocol label{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:400;color:var(--mut)}.memocol label>input[type=color]{display:inline-block;margin:0;width:26px;height:22px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}.memocol button{padding:2px 8px;font-size:12px}
+.filepw{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px}.filepw>input{margin:0}.pwin{width:250px}
 </style></head><body><div id="app"></div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="office-decrypt.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
 <script>window.PLUGINS = [];</script>
