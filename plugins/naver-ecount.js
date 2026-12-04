@@ -38,8 +38,8 @@
     input: "",
     inputs: [
       { id: "emp", label: "플레이오토(EMP) 정산 파일 — 중복 제거용 (.xls / .xlsx)", required: true },
-      { id: "morak", label: "스마트스토어-모락스토어 네이버 파일 (배송현황관리·구매확정내역, 여러 개 선택 가능)", multiple: true },
-      { id: "spleee", label: "스마트스토어-스플리스토어 네이버 파일 (배송현황관리·구매확정내역, 여러 개 선택 가능)", multiple: true },
+      { id: "morak", label: "스마트스토어-모락스토어 네이버 파일 (배송현황관리·구매확정내역, 여러 개 선택 가능)", multiple: true, password: true },
+      { id: "spleee", label: "스마트스토어-스플리스토어 네이버 파일 (배송현황관리·구매확정내역, 여러 개 선택 가능)", multiple: true, password: true },
     ],
     outputName: d => `${d}_네이버N배송_이카운트웹자료올리기.xlsx`,
     errorLinks: [{ label: "품목매칭등록", ns: "options", inline: { kind: "pick", master: { plugin: "emp-ecount", ns: "master" } } }, { label: "1+1분리등록", ns: "sets", when: /1\s*\+\s*1/ }],
