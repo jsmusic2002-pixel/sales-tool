@@ -18,7 +18,6 @@
   const css = document.createElement("style");
   css.textContent = `
 .oc-b{display:inline-block;min-width:15px;padding:0 5px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;text-align:center;line-height:15px}
-aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;display:inline-flex;align-items:center;flex:none}aside .sec summary{white-space:nowrap}
 .oc-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.oc-top h2{margin:0 8px 0 0}
 .oc-info{display:flex;gap:22px;flex-wrap:wrap;font-size:12.5px;color:var(--mut)}.oc-info b{color:var(--tx);font-size:14px;display:block}
 .oc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}.oc-tabs button{background:none;color:var(--mut);border:1px solid var(--line);padding:6px 12px;border-radius:99px;font-size:13px}
@@ -61,15 +60,7 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
     document.querySelectorAll("[data-oc-badge]").forEach(el => el.innerHTML = badge());
   }
 
-  // 견적서 메뉴 아래에 '발주 체크' 추가
-  const baseNav = window.UtilNav;
-  window.UtilNav = active => {
-    let h = baseNav ? baseNav(active) : `<div class="hd">업무 유틸리티</div><div class="sec c2"><details><summary><span class="d"></span>업무 유틸리티</summary><div class="sm"></div></details></div>`;
-    const link = `<a href="#/util/order" class="${active === "util/order" ? "on" : ""}">발주 체크<span data-oc-badge>${badge()}</span></a>`;
-    h = h.replace(/(<div class="sm">[\s\S]*?)(<\/div><\/details>)/, `$1${link}$2`);
-    h = h.replace(/(업무 유틸리티)(<\/summary>)/, `$1<span data-oc-badge style="margin-left:auto">${badge()}</span>$2`);
-    return h;
-  };
+  window.OcBadge = badge;   // 왼쪽 메뉴(app.js shell)에서 사용
 
   // util/order 는 이 화면, 나머지 util/* 는 원래대로 견적서
   const baseView = window.QuoteView;
@@ -107,7 +98,6 @@ aside .sm a [data-oc-badge],aside summary [data-oc-badge]{margin-left:auto;displ
       <button class="sub" id="oc-xls">엑셀 저장</button><button class="sub" id="oc-cfg">⚙ 설정</button></div>
       <div class="card" id="oc-info"><span class="mut">불러오는 중...</span></div>
       <div class="oc-tabs" id="oc-tabs"></div><div class="card"><div class="wrap" id="oc-list"></div></div>`);
-    document.querySelector("main").style.maxWidth = "1200px";
     document.getElementById("oc-q").oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
     document.getElementById("oc-cfg").onclick = openSettings;
     document.getElementById("oc-xls").onclick = saveXlsx;
