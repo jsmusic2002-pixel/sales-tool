@@ -18,7 +18,7 @@
     : a.kind === "surge" ? `<span class="sa-k surge">🔥 판매 급증</span>`
     : `<span class="sa-k chg">${a.change_pct == null ? "📥 입고 (0→)" : (a.change_pct > 0 ? "▲ +" : "▼ ") + Number(a.change_pct).toFixed(1) + "%"}</span>`;
   const moveTxt = a => (a.kind === "days" || a.kind === "surge")
-    ? `<b>${num(a.new_stock)}</b><div class="sa-mut" style="font-size:12px;white-space:normal">${H(a.detail || "")}</div>`
+    ? `<b>${num(a.new_stock)}</b><div class="sa-mut" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px;margin-left:auto" title="${H(a.detail || "")}">${H(a.detail || "")}</div>`
     : `${num(a.prev_stock)} → <b>${num(a.new_stock)}</b>`;
   const pctTxt = a => a.change_pct == null ? "" : (a.change_pct > 0 ? "+" : "") + Number(a.change_pct).toFixed(1) + "%";
 
@@ -482,6 +482,7 @@ tr.sa-muted td{opacity:.55}
     if (!me || ackId == null) return;
     const { count } = await sb.from("stock_alerts").select("id", { count: "exact", head: true }).gt("id", ackId);
     fab.innerHTML = `📦 재고알림${count ? `<span class="b">${count}</span>` : ""}`;
+    if (window.setSaUnread) window.setSaUnread(count || 0);
   }
 
   // ---------- 로그인 상태에 따라 켜고 끄기 ----------
