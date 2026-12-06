@@ -6,8 +6,16 @@
   const nrm = v => s(v).replace(/\s+/g, "");
   const H = ["일자","순번","거래처코드","거래처명","담당자","출하창고","거래유형","통화","환율","미수금","품목코드","품목명","수량","단가","외화금액","공급가액","부가세"];
   const DEFAULTS = [["거래처코드", "00335"], ["담당자", "00001"], ["출하창고", "00267"]];   // [설정] 화면에서 바꿀 수 있는 기본값
-  const OK_STATUS = ["승인완료", "진행중"];                                                    // 이 상태의 프로모션만 적용
+  const OK_STATUS = ["승인완료", "진행중", "종료"];                                              // 이 상태의 프로모션만 적용 (종료된 프로모션도 과거 정산일이면 적용)
   const day = t => { const m = s(t).match(/(\d{4})\.(\d{2})\.(\d{2})/); return m ? m[1] + m[2] + m[3] : ""; };   // '2026.11.23(월) 07:00' → '20261123'
+
+  // 종료일시 → 실제 적용되는 마지막 날짜: 종료 시각이 낮 12:00 이전이면 그날은 제외(전날까지)
+  const endDay = t => {
+    const m = s(t).match(/(\d{4})\.(\d{2})\.(\d{2})(?:.*?(\d{1,2}):(\d{2}))?/); if (!m) return "";
+    if (m[4] == null || +m[4] >= 12) return m[1] + m[2] + m[3];
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 1));
+    return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, "0") + String(d.getUTCDate()).padStart(2, "0");
+  };
 
   // 헤더 행을 찾아 열 이름으로 읽기 (열 위치가 바뀌어도 동작)
   const readTable = (aoa, mustHave) => {
@@ -48,6 +56,7 @@
     errorKey: e => e.split(" · ")[0],     // 오류 문구 '옵션ID · 옵션명' 에서 옵션ID만 등록 화면으로 전달
     runLabel: "매출파일 업로드",
     dbLabel: "DB관리",
+    extraNs: [{ key: "master", ns: "emp-ecount/master" }],   // 이카운트 기초자료 → 품목명 채우기
     tables: [
       { ns: "options", title: "[DB]옵션매칭",
         fields: [{ l: "옵션 ID" }, { l: "쿠팡 노출 상품명" }, { l: "판매가격" }, { l: "이카운트 품목코드" }, { l: "정산금" }, { l: "번들수량" }],
@@ -55,7 +64,7 @@
         import: { label: "기본 DB 엑셀 (DB.xlsx)", parse: parseOptions } },
       { ns: "promos", title: "[DB]프로모션", readonly: true,
         fields: [{ l: "프로모션 ID" }, { l: "옵션ID" }, { l: "상품·옵션명" }, { l: "판매가" }, { l: "프로모션 가격" }, { l: "상태" }, { l: "시작일시" }, { l: "종료일시" }, { l: "노출영역" }, { l: "판매방식" }],
-        note: "쿠팡 프로모션 현황 엑셀을 올리면 목록 전체가 최신 파일 내용으로 교체됩니다. 변환할 때는 상태가 승인완료·진행중이고 작업 날짜가 시작일~종료일 안에 있는 것만 적용하며, 같은 옵션에 여러 개면 프로모션 가격이 가장 낮은 하나만 씁니다.",
+        note: "쿠팡 프로모션 현황 엑셀을 올리면 목록 전체가 최신 파일 내용으로 교체됩니다. 변환할 때는 상태가 승인완료·진행중·종료이고 정산 날짜가 시작일~종료일 안에 있는 것만 적용하며(종료 시각이 낮 12시 이전이면 그날은 제외), 지난 날짜로 정산해도 그때 진행된 프로모션이 반영되고, 같은 옵션에 여러 개면 프로모션 가격이 가장 낮은 하나만 씁니다.",
         // 상태별 탭
         tabs: { field: 4, list: [{ label: "승인완료", values: ["승인완료"] }, { label: "진행중", values: ["진행중"] }, { label: "종료", values: ["종료"] }, { label: "반려", values: ["반려"] }, { label: "취소", values: ["취소"] }] },
         import: { label: "쿠팡 프로모션 현황 엑셀 (.xlsx)", parse: parsePromos } },
@@ -71,19 +80,19 @@
 
       const set = Object.fromEntries(DEFAULTS.map(([k, d]) => [k, s((maps.settings[k] || [])[0]) || d]));
       // 프로모션: 상태가 승인완료·진행중 + 작업 날짜가 시작일~종료일 안 → 옵션별로 프로모션 가격이 가장 낮은 하나
-      const promo = new Map(); let promoRows = 0;
+      const promo = new Map(), endedUsed = new Set(); let promoRows = 0;
       for (const v of Object.values(maps.promos || {})) {
         const [opt, , sale, price, status, st, en] = v;
         if (!OK_STATUS.includes(s(status))) continue;
-        const a = day(st), b = day(en), sp = num(sale), pp = num(price);
+        const a = day(st), b = endDay(en), sp = num(sale), pp = num(price);
         if (!a || !b || !(a <= date && date <= b) || isNaN(sp) || isNaN(pp)) continue;
-        promoRows++;
+        promoRows++; if (s(status) === "종료") endedUsed.add(opt);
         const cur = promo.get(opt);
-        if (!cur || pp < cur.price) promo.set(opt, { sale: sp, price: pp });
+        if (!cur || pp < cur.price) promo.set(opt, { sale: sp, price: pp, ended: s(status) === "종료" });
       }
 
       const errors = new Set(), notes = [], warns = [], out = []; let skipped = 0, applied = 0;
-      const warned = new Set(), bad = new Set();
+      const warned = new Set(), bad = new Set(), noName = new Set();
       for (const r of rows) {
         const id = s(r[c.id]), q = num(r[c.qty]);
         if (s(r[c.way]) === "판매자배송" || q === 0) { skipped++; continue; }
@@ -103,13 +112,16 @@
         const M = q * bundle, N = R(final / bundle), P = R((M * N) / 1.1), Q = M * N - P;
         const row = new Array(17).fill(null);
         row[0] = date; row[2] = set.거래처코드; row[4] = set.담당자; row[5] = set.출하창고;
+        const nm = (maps.master || {})[s(code)];
+        row[11] = nm ? s(nm[0]) : "";
+        if (!nm && !noName.has(s(code))) { noName.add(s(code)); notes.push(`품목코드 ${s(code)}: [DB]품목코드(이카운트 기초자료)에 없어 품목명을 비워 두었습니다.`); }
         row[10] = /^[1-9]\d{8,}$/.test(s(code)) ? Number(code) : s(code);      // 바코드(숫자)는 숫자 셀, 그 외는 문자
         row[12] = M; row[13] = N; row[15] = P; row[16] = Q;
         out.push(row);
       }
       out.sort((a, b) => b[12] - a[12]);                                                        // 수량 많은 순 (같으면 입력 순서)
       if (!Object.keys(maps.promos || {}).length) notes.push("[DB]프로모션이 비어 있어 프로모션 차감 없이 기본 정산금으로 계산했습니다.");
-      const info = [`프로모션 적용 ${applied}행 (오늘 기간 내 승인완료·진행중 프로모션 ${promo.size}개 옵션) · 제외 ${skipped}행(판매자배송 또는 판매량 0)`];
+      const info = [`프로모션 적용 ${applied}행 (정산일 기준 승인완료·진행중·종료 프로모션 ${promo.size}개 옵션${[...promo.values()].filter(x => x.ended).length ? ` · 그중 종료된 프로모션 ${[...promo.values()].filter(x => x.ended).length}개 옵션` : ""}) · 제외 ${skipped}행(판매자배송 또는 판매량 0)`];
       return { headers: H, out, errors: [...errors], notes, warns, info, numFmt: { 10: "0" } };
     },
   });
