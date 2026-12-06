@@ -93,11 +93,11 @@
     return `<th data-k="${k}"${n ? ' class="n"' : ""} title="눌러서 정렬">${label}<span class="oc-s">${on ? (st.d > 0 ? "▲" : "▼") : ""}</span></th>`;
   };
   async function view(shell) {
-    shell("util/order", `<div class="oc-top"><h2>발주 체크</h2>
-      <input id="oc-q" placeholder="품목코드·품목명 검색" style="width:220px">
-      <button class="sub" id="oc-xls">엑셀 저장</button><button class="sub" id="oc-cfg">⚙ 설정</button></div>
-      <div class="card" id="oc-info"><span class="mut">불러오는 중...</span></div>
-      <div class="oc-tabs" id="oc-tabs"></div><div class="card"><div class="wrap" id="oc-list"></div></div>`);
+    shell("util/order", `<div class="ph"><div><h1>발주 체크</h1><div class="sub" id="oc-info"><span>불러오는 중...</span></div></div>
+      <div class="act"><button class="btn w" id="oc-xls">⬇ 엑셀 저장</button><button class="btn w" id="oc-cfg">⚙ 설정</button></div></div>
+      <div class="card p0"><div class="toolbar"><div class="tabs" id="oc-tabs"></div><div class="sp"></div><div class="search"><input id="oc-q" placeholder="품목코드 · 품목명 검색"></div>${window.segHtml ? window.segHtml() : ""}</div>
+      <div class="wrap" id="oc-list"></div></div>`);
+    if (window.bindSeg) window.bindSeg();
     document.getElementById("oc-q").oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
     document.getElementById("oc-cfg").onclick = openSettings;
     document.getElementById("oc-xls").onclick = saveXlsx;
@@ -115,12 +115,9 @@
       rows = v; if (s.data) cfg = s.data;
       const last = await sb.from("ecount_sales").select("sale_date").order("sale_date", { ascending: false }).limit(1);
       const info = document.getElementById("oc-info");
-      if (info) info.innerHTML = `<div class="oc-info">
-        <div>판매 기준 기간<b>최근 ${num(cfg.lookback_days)}일</b></div>
-        <div>목표일수<b>${num(cfg.target_days)}일</b></div>
-        <div>판매 데이터 (이카운트)<b>${st.data?.last_run_at ? when(st.data.last_run_at) + (st.data.ok === false ? " ⚠ 실패" : "") : "수동 업로드"}</b>마지막 판매일 ${H(last.data?.[0]?.sale_date ?? "-")}</div>
-        <div>재고 (DADA-ERP)<b>${when(ss.data?.last_run_at)}${ss.data?.last_status === "error" ? " ⚠ 실패" : ""}</b>5분마다 갱신</div></div>
-        <div class="mut" style="font-size:12px;margin-top:10px">발주필요량 = 일평균판매 × 목표일수 − 현재고 · 남은일수 = 현재고 ÷ 일평균판매</div>`;
+      if (info) info.innerHTML = `<span>판매 기준 최근 ${num(cfg.lookback_days)}일</span><span>목표일수 ${num(cfg.target_days)}일</span>
+        <span>판매 데이터(이카운트) ${st.data?.last_run_at ? when(st.data.last_run_at) + (st.data.ok === false ? " ⚠ 실패" : "") : "수동 업로드"} · 마지막 판매일 ${H(last.data?.[0]?.sale_date ?? "-")}</span>
+        <span>재고(DADA-ERP) ${when(ss.data?.last_run_at)}${ss.data?.last_status === "error" ? " ⚠ 실패" : ""} · 5분마다 갱신</span>`;
       count = rows.filter(isNeed).length; newCount = rows.filter(isNew).length;
       document.querySelectorAll("[data-oc-badge]").forEach(el => el.innerHTML = badge());
       draw();
@@ -143,35 +140,35 @@
     const L = lists(), t = document.getElementById("oc-tabs"), box = document.getElementById("oc-list");
     if (!t || !box) return;
     const rs = L.ordered.filter(restocked).length;
-    t.innerHTML = TABS.map(([k, n]) => `<button data-t="${k}" class="${tab === k ? "on" : ""}">${n} ${num(L[k].length)}${k === "ordered" && rs ? ` · 입고 ${rs}` : ""}${k === "need" && newCount ? ` · NEW ${newCount}` : ""}</button>`).join("");
+    t.innerHTML = TABS.map(([k, n]) => `<button type="button" data-t="${k}" class="tab ${tab === k ? "on" : ""}">${n} <em class="${k === "need" && L[k].length ? "red" : ""}">${num(L[k].length)}</em>${k === "ordered" && rs ? `<em>입고 ${rs}</em>` : ""}${k === "need" && newCount ? `<em>NEW ${newCount}</em>` : ""}</button>`).join("");
     t.querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
     const list = sorted(L[tab].filter(r => !q || String(r.item_code).toLowerCase().includes(q) || String(r.item_name).toLowerCase().includes(q)));
-    const note = tab === "nostock" ? `<p class="mut" style="font-size:12.5px;margin:0 0 8px">DADA-ERP에서 같은 바코드를 찾지 못한 품목이에요. 현재고를 몰라서 발주 필요 건수에는 넣지 않아요. 필요 없는 품목이면 제외하세요.</p>`
-      : tab === "ordered" ? `<p class="mut" style="font-size:12.5px;margin:0 0 8px">발주한 품목은 재입고될 때까지 알림 숫자에서 빠져요. 입고가 끝나면 <b>감시 재개</b>를 눌러 다시 발주 체크 대상으로 돌려 주세요. 발주 당시보다 재고가 늘면 <span class="oc-in">▲ 입고됨</span>이 표시돼요.</p>` : "";
-    if (!list.length) { box.innerHTML = note + `<div class="mut" style="padding:20px 0;text-align:center">${tab === "need" ? "발주가 필요한 품목이 없어요 👍" : tab === "ordered" ? "발주 진행 중인 품목이 없어요." : "해당하는 품목이 없어요."}</div>`; return; }
+    const note = tab === "nostock" ? `<p class="mut" style="font-size:12.5px;margin:0;padding:12px 18px 0">DADA-ERP에서 같은 바코드를 찾지 못한 품목이에요. 현재고를 몰라서 발주 필요 건수에는 넣지 않아요. 필요 없는 품목이면 제외하세요.</p>`
+      : tab === "ordered" ? `<p class="mut" style="font-size:12.5px;margin:0;padding:12px 18px 0">발주한 품목은 재입고될 때까지 알림 숫자에서 빠져요. 입고가 끝나면 <b>감시 재개</b>를 눌러 다시 발주 체크 대상으로 돌려 주세요. 발주 당시보다 재고가 늘면 <span class="oc-in">▲ 입고됨</span>이 표시돼요.</p>` : "";
+    if (!list.length) { box.innerHTML = note + `<div class="empty">${tab === "need" ? "발주가 필요한 품목이 없어요 👍" : tab === "ordered" ? "발주 진행 중인 품목이 없어요." : "해당하는 품목이 없어요."}</div>`; return; }
     const day = t => t ? new Date(t).toLocaleDateString("ko-KR", { month: "2-digit", day: "2-digit" }) : "-";
-    const btns = r => r.excluded ? `<button class="sub" data-a="unex" data-x="${H(r.item_code)}">다시 포함</button>`
-      : r.ordered ? `<button class="sub" data-a="unorder" data-x="${H(r.item_code)}">감시 재개</button>`
-      : r.held ? `<button class="oc-unhold" data-a="unhold" data-x="${H(r.item_code)}" title="${H(day(r.held_at))} 보류 — 누르면 다시 NEW 로">보류 해제</button>`
-      : `<button data-a="order" data-x="${H(r.item_code)}">발주함</button>`
-        + `<button class="oc-hold" data-a="hold" data-x="${H(r.item_code)}" title="감시는 계속하고 NEW 표시만 끔">보류</button>`
-        + `<button class="del" data-a="ex" data-x="${H(r.item_code)}">제외</button>`;
+    const btns = r => r.excluded ? `<button class="btn sm w" data-a="unex" data-x="${H(r.item_code)}">다시 포함</button>`
+      : r.ordered ? `<button class="btn sm w" data-a="unorder" data-x="${H(r.item_code)}">감시 재개</button>`
+      : r.held ? `<button class="btn sm warn" data-a="unhold" data-x="${H(r.item_code)}" title="${H(day(r.held_at))} 보류 — 누르면 다시 NEW 로">보류 해제</button>`
+      : `<button class="btn sm pri" data-a="order" data-x="${H(r.item_code)}">발주함</button>`
+        + `<button class="btn sm warn" data-a="hold" data-x="${H(r.item_code)}" title="감시는 계속하고 NEW 표시만 끔">보류</button>`
+        + `<button class="btn sm bad" data-a="ex" data-x="${H(r.item_code)}">제외</button>`;
     box.innerHTML = note + (tab === "ordered"
       ? `<table class="oc-t"><thead><tr>${th("item_code", "품목코드")}${th("item_name", "품목명")}${th("ordered_at", "발주일")}${th("ordered_qty", "발주수량", 1)}${th("current_stock", "발주 당시 재고 → 현재고", 1)}${th("daily_avg", "일평균판매", 1)}${th("order_memo", "메모")}<th></th></tr></thead><tbody>
-      ${list.map(r => `<tr><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}</td><td>${day(r.ordered_at)}</td>
+      ${list.map(r => `<tr><td class="code">${H(r.item_code)}</td><td class="nmc"><div class="nmw"><span class="nt" title="${H(r.item_name)}">${H(r.item_name)}</span></div></td><td>${day(r.ordered_at)}</td>
         <td class="n">${num(r.ordered_qty)}</td>
         <td class="n">${num(r.stock_at_order)} → <b>${r.current_stock == null ? "-" : num(r.current_stock)}</b>${restocked(r) ? ` <span class="oc-in">▲ 입고됨</span>` : ""}</td>
         <td class="n">${num(r.daily_avg)}</td><td>${H(r.order_memo)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}</tbody></table>`
       : `<table class="oc-t"><thead><tr>${th("item_code", "품목코드")}${th("item_name", "품목명")}${th("current_stock", "현재고", 1)}${th("daily_avg", "일평균판매", 1)}${th("days_left", "남은일수", 1)}${th("target_days", "목표일수", 1)}${th("need_qty", "발주필요량", 1)}<th></th></tr></thead><tbody>
-      ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td>${H(r.item_name)}${r.ordered ? ` <span class="oc-in">· 발주 진행 중</span>` : r.held && !r.excluded ? ` <span class="oc-ht">보류</span>` : isNew(r) ? ` <span class="oc-new">NEW</span>` : ""}</td>
+      ${list.map(r => `<tr class="${r.excluded ? "ex" : ""}"><td class="code">${H(r.item_code)}</td><td class="nmc"><div class="nmw"><span class="nt" title="${H(r.item_name)}">${H(r.item_name)}</span>${r.ordered ? `<span class="tag ord">발주 진행 중</span>` : r.held && !r.excluded ? `<span class="tag hold">보류</span>` : isNew(r) ? `<span class="tag new">NEW</span>` : ""}</div></td>
         <td class="n">${r.current_stock == null ? `<span class="mut">미연결</span>` : num(r.current_stock)}</td>
         <td class="n">${num(r.daily_avg)}</td>
         <td class="n ${r.current_stock != null && r.days_left != null && r.days_left < r.target_days ? "oc-low" : ""}">${r.current_stock == null || r.days_left == null ? "-" : num(r.days_left) + "일"}</td>
         <td class="n">${num(r.target_days)}일</td>
         <td class="n ${isNeed(r) ? "oc-need" : ""}">${r.current_stock == null ? "-" : num(r.need_qty)}</td>
         <td><div class="oc-btns">${btns(r)}</div></td></tr>`).join("")}
-      </tbody></table>`) + `<div class="mut" style="font-size:12px;margin-top:8px">${num(list.length)}개 품목 · 열 제목을 누르면 정렬돼요 (▲ 오름차순 → ▼ 내림차순 → 기본 순서)</div>`;
+      </tbody></table>`) + `<div class="hint" style="padding:10px 18px 14px;margin:0">${num(list.length)}개 품목 · 열 제목을 누르면 정렬돼요 (▲ → ▼ → 기본) · 이름이 긴 품목은 마우스를 올리면 전체 이름이 보여요<br>발주필요량 = 일평균판매 × 목표일수 − 현재고 · 남은일수 = 현재고 ÷ 일평균판매</div>`;
     box.querySelectorAll("button[data-a]").forEach(b => b.onclick = () => act(b.dataset.a, b.dataset.x, b));
     box.querySelectorAll("th[data-k]").forEach(h => h.onclick = () => {
       const k = h.dataset.k, st = sortBy[tab];
