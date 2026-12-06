@@ -69,27 +69,28 @@ function shell(active, body) {
     <a class="rw ${active === "util/quote" ? "on" : ""}" href="#/util/quote" title="견적서"><span class="ic">🧾</span><span class="lb">견적서</span></a>
     <a class="rw ${active === "util/order" ? "on" : ""}" href="#/util/order" title="발주 체크"><span class="ic">📦</span><span class="lb">발주 체크</span><span class="r" data-oc-badge>${window.OcBadge ? window.OcBadge() : ""}</span></a>`;
   const nick = (meName || user.email.split("@")[0]);
-  const col = localStorage.getItem("sbCol") === "1", wrapAll = localStorage.getItem("wrapAll") === "1";
-  document.body.classList.toggle("wrapall", wrapAll);
-  app.innerHTML = `<div class="layout ${col ? "col" : ""}"><aside>
-    <div class="top"><a href="#/home" class="bt" title="홈(재고 알림 대시보드)으로 이동"><div class="logo">📈</div><span class="ttl">영업팀 업무 허브</span></a><button class="colbtn" id="sbcol" title="메뉴 접기/펼치기">‹</button></div>
+  document.body.classList.toggle("wrapall", localStorage.getItem("wrapAll") === "1");
+  app.innerHTML = `<div class="layout"><aside>
+    <div class="top"><a href="#/home" class="bt" title="홈(재고 알림 대시보드)으로 이동"><div class="logo">📈</div><span class="ttl">영업팀 업무 허브</span></a></div>
     <div class="find" id="sbfind" title="메뉴 검색 (Ctrl+K)">⌕ <span>메뉴 검색</span><kbd>Ctrl K</kbd></div>
     <div class="scroll">
       <a class="rw ${active === "home" ? "on" : ""}" href="#/home" title="재고 알림 대시보드"><span class="ic">🏠</span><span class="lb">재고 알림 대시보드</span><span class="r" data-sa-badge>${saBadge()}</span></a>
       ${mainNav}${nav}${util}
     </div>
-    <div class="view" title="표에서 긴 품목명을 한 줄로 줄일지, 전체를 줄바꿈해서 볼지 선택"><span>표 보기</span><div class="seg"><button data-w="0" class="${wrapAll ? "" : "on"}">한 줄</button><button data-w="1" class="${wrapAll ? "on" : ""}">전체</button></div></div>
     <div class="me"><div class="av">${esc([...nick][0] || "")}</div><div><b>${esc(nick)}</b><small>${esc(user.email)}</small></div><a href="#" class="out" id="out" title="로그아웃">⎋</a></div></aside><main><div id="toast"></div>${body}</main></div>`;
   $("#out").onclick = e => { e.preventDefault(); sb.auth.signOut(); };
-  $("#sbcol").onclick = () => { const on = $(".layout").classList.toggle("col"); localStorage.setItem("sbCol", on ? "1" : "0"); };
   $("#sbfind").onclick = openFind;
-  document.querySelectorAll("aside .view .seg button").forEach(b => b.onclick = () => { localStorage.setItem("wrapAll", b.dataset.w); document.body.classList.toggle("wrapall", b.dataset.w === "1"); document.querySelectorAll("aside .view .seg button").forEach(x => x.classList.toggle("on", x === b)); });
   document.querySelectorAll("aside .sec .sh").forEach(h => h.onclick = () => {
     const s = h.parentElement, on = s.classList.toggle("shut"), set = new Set(JSON.parse(localStorage.getItem("sbShut") || "[]"));
     on ? set.add(s.dataset.sec) : set.delete(s.dataset.sec); localStorage.setItem("sbShut", JSON.stringify([...set]));
   });
   paintStatus(); loadStatus(); loadMeName();
 }
+
+// ---- 표 보기 (한 줄 / 이름 전체) 전환 버튼 — 표가 있는 화면의 도구줄에서 사용 ----
+const segHtml = () => { const w = localStorage.getItem("wrapAll") === "1"; return `<div class="seg" data-wrapseg title="긴 품목명을 한 줄로 줄일지, 전체를 줄바꿈해서 볼지 선택"><button type="button" data-w="0" class="${w ? "" : "on"}">한 줄</button><button type="button" data-w="1" class="${w ? "on" : ""}">이름 전체</button></div>`; };
+const bindSeg = () => document.querySelectorAll("[data-wrapseg] button").forEach(b => b.onclick = () => { localStorage.setItem("wrapAll", b.dataset.w); document.body.classList.toggle("wrapall", b.dataset.w === "1"); document.querySelectorAll("[data-wrapseg] button").forEach(x => x.classList.toggle("on", x === b)); });
+window.segHtml = segHtml; window.bindSeg = bindSeg;
 
 // ---- 메뉴: 프로그램별 '최근 변환' 상태 표시 (오늘 ✓ / N일 전 / 기록 없음) ----
 let stMap = null, stAt = 0, meName = null, saUnread = 0;
@@ -261,10 +262,25 @@ const PW = {};
 function runView(p) {
   const today = new Date().toISOString().slice(0, 10);
   const prev = last && last.pid === p.id ? last : null;
-  shell(p.id + "/run", `<h2>${esc(p.name)}</h2><div class="runlay"><div class="runmain"><div class="card"><div class="row">
-    ${(p.inputs || [{ id: "file", label: p.input }]).map(i => `<label style="flex:1 1 100%">${esc(i.label)}${i.password ? `<span class="filepw"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><input type="password" id="pw_${i.id}" class="pwin" placeholder="🔒 엑셀 비밀번호 (걸려 있으면 입력)" autocomplete="new-password" value="${esc(PW[p.id + "/" + i.id] || "")}"></span>` : `<input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}>`}</label>`).join("")}
-    <label>정산 날짜<input type="date" id="date" value="${today}"></label><button id="go">변환하기</button></div>
-    <p class="mut" style="margin:12px 0 0">파일은 이 컴퓨터의 브라우저에서만 처리되며 서버로 전송되지 않습니다.</p></div><div id="res">${prev ? prev.html : ""}</div>${p.dashboard ? "" : `<div id="dash"></div>`}</div><div class="runrail"><div id="meta" class="metawrap"></div></div></div>`);
+  const dbT = p.tables.find(t => !t.main);
+  const inputs = p.inputs || [{ id: "file", label: p.input }];
+  shell(p.id + "/run", `<div class="ph"><div><h1>${esc(p.name)}</h1><div class="sub"><span>${esc(p.name)} 파일을 이카운트 웹자료올리기 양식으로 변환합니다</span><span>🔒 파일은 이 컴퓨터에서만 처리돼요</span></div></div>
+    <div class="act">${p.dashboard ? `<a class="btn w" href="#/${p.id}/dash">${esc(p.dashLabel || "대시보드")}</a>` : ""}${dbT ? `<a class="btn w" href="#/${p.id}/t/${dbT.ns}">${esc(p.dbLabel || "DB 관리")}</a>` : ""}</div></div>
+    <div class="runlay"><div class="runmain"><div class="card p0">
+      <div class="step"><div class="no">1</div><div style="flex:1">${inputs.map(i => `<h4>${esc(i.label)}</h4>
+        <label class="drop" data-for="in_${i.id}"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span class="fn">선택된 파일 없음</span></label>
+        ${i.password ? `<div class="filepw"><input type="password" id="pw_${i.id}" class="pwin" placeholder="🔒 엑셀 비밀번호 (걸려 있으면 입력)" autocomplete="new-password" value="${esc(PW[p.id + "/" + i.id] || "")}"></div>` : ""}`).join('<div style="height:12px"></div>')}</div></div>
+      <div class="step"><div class="no">2</div><div><h4>정산 날짜</h4><input type="date" id="date" value="${today}"><div class="hint">이카운트 일자와 파일명에 사용돼요</div></div></div>
+      <div class="step" style="align-items:center"><div class="no">3</div><div style="flex:1"><h4 style="margin:0">변환하기</h4></div><button id="go" class="pri" style="height:40px;padding:0 22px">변환하기</button></div>
+    </div><div id="res">${prev ? prev.html : ""}</div>${p.dashboard ? "" : `<div id="dash"></div>`}</div><div class="runrail"><div id="meta" class="metawrap"></div></div></div>`);
+  document.querySelectorAll(".drop").forEach(d => {   // 파일 끌어놓기 + 선택한 파일 이름 표시
+    const inp = d.querySelector("input"), fn = d.querySelector(".fn");
+    const show = () => { const n = [...inp.files].map(f => f.name); fn.textContent = n.length ? n.join(", ") : "선택된 파일 없음"; d.classList.toggle("has", n.length > 0); };
+    inp.onchange = show;
+    ["dragenter", "dragover"].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.remove("over"); }));
+    d.addEventListener("drop", e => { if (e.dataTransfer.files.length) { inp.files = e.dataTransfer.files; show(); } });
+  });
   metaPanel(p);
   document.querySelectorAll(".pwin").forEach(el => el.oninput = () => { PW[p.id + "/" + el.id.slice(3)] = el.value; });
   if (prev) { bindDownload(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
@@ -396,7 +412,7 @@ function bindDownload(l) { const b = $("#dl"); if (b) b.onclick = () => XLSX.wri
 // ---------- 매핑 관리 화면 ----------
 const LIMIT = 40;   // 후보 목록에 한 번에 보여줄 최대 개수 (목록은 스크롤)
 async function tableView(p, t, q) {
-  shell(`${p.id}/t/${t.ns}`, `<h2>${esc(t.title)}</h2><div class="card">로딩 중...</div>`);
+  shell(`${p.id}/t/${t.ns}`, `<div class="ph"><div><h1>${esc(t.title)}</h1></div></div><div class="card mut">로딩 중...</div>`);
   const ns = `${p.id}/${t.ns}`, ro = !!t.readonly;
   let rows, master = [], names = []; const refs = {};
   try { rows = await fetchNs(ns);
@@ -417,14 +433,14 @@ async function tableView(p, t, q) {
     if (!t.tabs) return;
     tabs = t.tabs.list.slice(); if (rows.some(r => !t.tabs.list.some(x => x.values.includes(r.v[t.tabs.field])))) tabs.push({ label: "기타" });
     if (tab >= tabs.length) tab = 0;
-    $("#tabs").innerHTML = tabs.map((x, i) => `<button type="button" class="btn sm ${i === tab ? "" : "ghost"}" data-i="${i}">${esc(x.label)} ${tabRows(i).length}</button>`).join(" ");
+    $("#tabs").innerHTML = tabs.map((x, i) => `<button type="button" class="tab ${i === tab ? "on" : ""}" data-i="${i}">${esc(x.label)} <em>${tabRows(i).length}</em></button>`).join("");
     $("#tabs").querySelectorAll("button").forEach(b => b.onclick = () => { tab = +b.dataset.i; draw($("#q").value); });
   };
   const fmt = (fl, x) => { const t0 = x == null ? "" : String(x); if (!fl || t0 === "") return t0; if (fl.ref && refs[fl.ref] && refs[fl.ref][t0]) return `${t0} · ${refs[fl.ref][t0]}`; return fl.suffix ? t0 + fl.suffix : t0; };
   const draw = (filter = "") => {
     drawTabs();
     const f = filter.toLowerCase(), base = t.tabs ? tabRows(tab) : rows, shown = base.filter(r => !f || (r.k + " " + r.v.map((x, i) => fmt(t.fields[i + 1], x)).join(" ")).toLowerCase().includes(f)).slice(0, 200);
-    $("#rows").innerHTML = shown.map(r => `<tr><td>${esc(r.k)}</td>${r.v.map((x, i) => `<td>${esc(fmt(t.fields[i + 1], x))}</td>`).join("")}${ro ? "" : `<td style="width:120px;white-space:nowrap"><button class="btn sm ghost ed" data-k="${esc(r.k)}">수정</button> <button class="del" data-k="${esc(r.k)}">삭제</button></td>`}</tr>`).join("") || `<tr><td class="mut">결과 없음</td></tr>`;
+    $("#rows").innerHTML = shown.map(r => `<tr><td class="${/코드/.test(t.fields[0].l) ? "code" : ""}">${esc(r.k)}</td>${r.v.map((x, i) => `<td class="${/코드/.test((t.fields[i + 1] || {}).l || "") ? "code" : ""}">${esc(fmt(t.fields[i + 1], x))}</td>`).join("")}${ro ? "" : `<td><div class="btns"><button class="btn sm ghost ed" data-k="${esc(r.k)}">수정</button><button class="del" data-k="${esc(r.k)}">삭제</button></div></td>`}</tr>`).join("") || `<tr><td class="mut">결과 없음</td></tr>`;
     $("#cnt").textContent = (t.tabs ? `${tabs[tab].label} ${base.length}행 (전체 ${rows.length}행)` : `전체 ${rows.length}행`) + (shown.length === 200 ? " · 200행까지 표시, 검색을 이용하세요" : "");
     document.querySelectorAll(".ed").forEach(b => b.onclick = () => { fillForm(b.dataset.k); });
     document.querySelectorAll(".del").forEach(b => b.onclick = async () => {
@@ -441,15 +457,21 @@ async function tableView(p, t, q) {
     ${picks.map((x, n) => `<div style="margin-bottom:${n < picks.length - 1 ? 10 : 0}px">${x.label ? `<div style="font-weight:600;margin-bottom:4px">${esc(x.label)}</div>` : ""}<input class="pq" data-n="${n}" placeholder="품목명 또는 코드 (여러 단어는 공백으로)" style="width:100%"><div class="plist pr" data-n="${n}"></div></div>`).join("")}</div>` : "";
   const formCard = ro ? "" : `<div class="card"><div class="mut" style="margin-bottom:8px">추가 / 수정 — 첫 번째 값이 같으면 덮어씁니다</div><form id="f" class="row">
       ${t.fields.map((fl, i) => `<label style="flex:${fl.lines ? "1 1 100%" : i === 0 || /품목명/.test(fl.l) ? "2 1 420px" : "1 1 160px"}">${esc(fl.l)}${fl.lines ? `<textarea rows="5" name="f${i}" style="width:100%"></textarea>${fl.suggest ? '<div id="sgbox" class="plist"></div><div id="sgwarn" class="err" style="font-size:12.5px"></div>' : ""}` : `<input name="f${i}" style="width:100%" ${fl.number ? 'type="number" step="any" min="0" inputmode="decimal"' : ""} ${fl.ref ? `list="dl${i}" autocomplete="off"` : ""} ${i === 0 ? `value="${esc(preset)}"` : ""}>${fl.ref ? `<datalist id="dl${i}">${Object.entries(refs[fl.ref]).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("")}</datalist>` : ""}`}</label>`).join("")}<button>저장</button></form></div>`;
-  $("main").innerHTML = `<div id="toast"></div><h2>${esc(t.title)} <span class="mut" id="cnt" style="font-size:13px;font-weight:400"></span></h2>${t.note ? `<p class="mut" style="margin:-4px 0 12px">${esc(t.note)}</p>` : ""}${importCard}
-    <div class="card">${t.tabs ? `<div id="tabs" style="margin-bottom:10px"></div>` : ""}<input id="q" placeholder="검색" style="width:100%"></div>${pickCard}${formCard}
-    <div class="card wrap"><table><tr>${t.fields.map(fl => `<th>${esc(fl.l)}</th>`).join("")}${ro ? "" : "<th></th>"}</tr><tbody id="rows"></tbody></table></div>`;
+  const showAdd = !!(preset || picks.some(x => x.save) || (!ro && !rows.length));
+  $("main").innerHTML = `<div id="toast"></div><div class="ph"><div><h1>${esc(t.title)}</h1><div class="sub"><span id="cnt"></span>${t.note ? `<span>${esc(t.note)}</span>` : ""}</div></div>
+    <div class="act">${t.import ? `<button class="btn w" id="impbtn">⬆ 엑셀로 비교·가져오기</button>` : ""}${!ro ? `<button class="btn pri" id="addbtn">＋ 추가</button>` : ""}</div></div>
+    <div id="impwrap" hidden>${importCard}</div><div id="addwrap" ${showAdd ? "" : "hidden"}>${pickCard}${formCard}</div>
+    <div class="card p0"><div class="toolbar">${t.tabs ? `<div class="tabs" id="tabs"></div>` : ""}<div class="search"><input id="q" placeholder="검색" style="width:380px"></div><div class="sp"></div><span class="hint" style="margin:0 8px 0 0">긴 이름은 마우스를 올리면 전체가 보여요</span>${segHtml()}</div>
+    <div class="wrap"><table><thead><tr>${t.fields.map(fl => `<th>${esc(fl.l)}</th>`).join("")}${ro ? "" : "<th></th>"}</tr></thead><tbody id="rows"></tbody></table></div></div>`;
+  bindSeg();
+  if ($("#impbtn")) $("#impbtn").onclick = () => { const w = $("#impwrap"); w.hidden = !w.hidden; };
+  if ($("#addbtn")) $("#addbtn").onclick = () => { const w = $("#addwrap"); w.hidden = !w.hidden; if (!w.hidden && $("#f") && $("#f").f0) $("#f").f0.focus(); };
   $("#q").oninput = e => draw(e.target.value);
 
   function fillForm(k) {   // 기존 행을 입력칸에 불러와 수정
     const r = rows.find(x => x.k === k), f = $("#f"); if (!r || !f) return;
     [r.k, ...r.v].forEach((v, i) => { if (f["f" + i]) f["f" + i].value = v ?? ""; });
-    f.scrollIntoView({ block: "center", behavior: "smooth" }); if (f.f0) f.f0.focus();
+    $("#addwrap").hidden = false; f.scrollIntoView({ block: "center", behavior: "smooth" }); if (f.f0) f.f0.focus();
   }
   let sgRefresh = () => {};
   const sgf = t.fields.find(fl => fl.suggest);
@@ -542,7 +564,7 @@ async function tableView(p, t, q) {
 
 // ---------- 대시보드 (변환 없이 언제든 열람) ----------
 function dashView(p, focus) {
-  shell(p.id + "/dash", `<h2>${esc(p.name)} · ${esc(p.dashLabel || "대시보드")}</h2><div id="dash"><div class="card mut">불러오는 중...</div></div>`);
+  shell(p.id + "/dash", `<div class="ph"><div><h1>${esc(p.name)} · ${esc(p.dashLabel || "대시보드")}</h1></div><div class="act"><a class="btn w" href="#/${p.id}/run">파일 업로드</a></div></div><div id="dash"><div class="card mut">불러오는 중...</div></div>`);
   showDash(p, focus);
 }
 
