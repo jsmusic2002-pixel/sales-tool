@@ -36,30 +36,119 @@ function loginView(msg = "") {
 // ---------- 레이아웃 ----------
 function shell(active, body) {
   const mainT = PLUGINS.flatMap(p => p.tables.filter(t => t.main).map(t => ({ p, t })));   // 모든 프로그램이 같이 쓰는 표 → 맨 위 '메인DB' 메뉴
-  const mainNav = mainT.length ? `<div class="maindb"><div class="mt">★ 메인DB <i>공통</i></div>` + mainT.map(({ p, t }) => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}"><span>${esc(t.title)}</span><small>${esc(t.mainNote || "")}</small></a>`).join("") + `</div>` : "";
-  // 담당자별 섹션 (새 프로그램을 추가하면 아래 ids 에 플러그인 id 와 메뉴 이름만 넣으면 됩니다)
+  const mainNav = mainT.length ? `<div class="grp">공통</div><div class="maindb"><div class="mh"><span>★</span><span class="lb">메인DB</span><i>공통</i></div>` + mainT.map(({ p, t }) => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}" title="${esc(t.title)}"><span>${esc(t.title)}</span><small>${esc(t.mainNote || "")}</small></a>`).join("") + `</div>` : "";
+  // 담당자별 섹션 (새 프로그램을 추가하면 아래 items 에 플러그인 id 와 메뉴 이름만 넣으면 됩니다)
   const SECTIONS = [
-    { title: "이준의 Section", icon: "준", items: [["emp-ecount", "플레이오토 (EMP)"], ["coupang-ecount", "쿠팡 (로켓그로스)"]] },
-    { title: "오상일 Section", icon: "531", items: [["naver-ecount", "네이버 (N배송)"], ["temu-ecount", "테무"], ["appstory-ecount", "앱스토리몰"], ["marketfriends-ecount", "마켓프렌즈"]] },
+    { title: "이준의", icon: "준", items: [["emp-ecount", "플레이오토 (EMP)"], ["coupang-ecount", "쿠팡 (로켓그로스)"]] },
+    { title: "오상일", icon: "531", items: [["naver-ecount", "네이버 (N배송)"], ["temu-ecount", "테무"], ["appstory-ecount", "앱스토리몰"], ["marketfriends-ecount", "마켓프렌즈"]] },
   ];
   const listed = new Set(SECTIONS.flatMap(x => x.items.map(i => i[0])));
   const extra = PLUGINS.filter(p => !listed.has(p.id));
   const secs = extra.length ? [...SECTIONS, { title: "기타", icon: "…", items: extra.map(p => [p.id, p.name]) }] : SECTIONS;
-  const progNav = (p, label) => {
-    const mine = active.startsWith(p.id + "/"), tbls = p.tables.filter(t => !t.main), dbOn = active.startsWith(p.id + "/t/") && !p.tables.some(t => t.main && active === p.id + "/t/" + t.ns);
-    return `<details class="${mine && !dbOn ? "on" : dbOn ? "on" : ""}" ${mine ? "open" : ""}><summary><span class="d"></span>${esc(label)}</summary><div class="sm">
-      <a href="#/${p.id}/run" class="${active === p.id + "/run" ? "on" : ""}">파일 업로드</a>
-      ${p.dashboard ? `<a href="#/${p.id}/dash" class="${active === p.id + "/dash" ? "on" : ""}">${esc(p.dashLabel || "대시보드")}</a>` : ""}
-      <details ${dbOn ? "open" : ""}><summary>${esc(p.dbLabel || "DB관리")}</summary><div class="sm">${tbls.map(t => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}">${esc(t.title)}</a>`).join("")}</div></details></div></details>`;
+  const shut = new Set(JSON.parse(localStorage.getItem("sbShut") || "[]"));
+  const idx = [{ l: "재고 알림 대시보드", g: "홈", h: "#/home" }];   // Ctrl+K 검색 목록
+  mainT.forEach(({ p, t }) => idx.push({ l: t.title, g: "메인DB", h: `#/${p.id}/t/${t.ns}` }));
+  const progNav = (p, label, n) => {
+    const mine = active.startsWith(p.id + "/"), tbls = p.tables.filter(t => !t.main);
+    idx.push({ l: label + " · 파일 업로드", g: "변환", h: `#/${p.id}/run` });
+    if (p.dashboard) idx.push({ l: label + " · " + (p.dashLabel || "대시보드"), g: "변환", h: `#/${p.id}/dash` });
+    tbls.forEach(t => idx.push({ l: label + " · " + t.title, g: "DB 관리", h: `#/${p.id}/t/${t.ns}` }));
+    const head = `<a class="prog ${mine ? "on" : ""}" href="#/${p.id}/run" data-pid="${p.id}" title="${esc(label)}"><span class="d"></span><span class="lb">${esc(label)}</span><span class="st pill mut" data-st>…</span></a>`;
+    if (!mine) return head;
+    return head + `<div class="open"><a class="sub ${active === p.id + "/run" ? "on" : ""}" href="#/${p.id}/run">파일 업로드</a>
+      ${p.dashboard ? `<a class="sub ${active === p.id + "/dash" ? "on" : ""}" href="#/${p.id}/dash">${esc(p.dashLabel || "대시보드")}</a>` : ""}
+      ${tbls.length ? `<div class="sub" style="cursor:default">${esc(p.dbLabel || "DB 관리")}<span class="r pill mut">${tbls.length}</span></div><div class="chips2">${tbls.map(t => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}" title="${esc(t.title)}">${esc(t.title)}</a>`).join("")}</div>` : ""}</div>`;
   };
-  const nav = mainNav + `<div class="hd">이카운트 매출 변환</div>` + secs.map((sec, n) => {
+  const nav = `<div class="grp">이카운트 매출 변환</div>` + secs.map((sec, n) => {
     const items = sec.items.map(([id, label]) => [PLUGINS.find(p => p.id === id), label]).filter(([p]) => p);
-    return `<div class="sec c${n % 4}"><div class="sh"><div class="av ${sec.icon.length > 2 ? "n" : ""}">${esc(sec.icon)}</div><b>${esc(sec.title)}</b><small>${items.length}</small></div>${items.map(([p, l]) => progNav(p, l)).join("")}</div>`;
+    return `<div class="sec c${n % 4} ${shut.has(sec.title) && !items.some(([p]) => active.startsWith(p.id + "/")) ? "shut" : ""}" data-sec="${esc(sec.title)}"><div class="sh" title="${esc(sec.title)}"><div class="av ${sec.icon.length > 2 ? "n" : ""}">${esc(sec.icon)}</div><span class="nm">${esc(sec.title)}</span><span class="cnt">${items.length}</span><span class="car">▾</span></div><div class="pg">${items.map(([p, l]) => progNav(p, l, n)).join("")}</div></div>`;
   }).join("");
-  app.innerHTML = `<div class="layout"><aside><div class="brand"><a href="#/home" class="bt" title="홈(재고 알림 대시보드)으로 이동"><div class="logo">📈</div>영업팀 업무 허브</a><a href="#/home" class="homebtn" title="홈으로">HOME</a></div>${nav}${window.UtilNav ? window.UtilNav(active) : ""}
-    <div class="me">${esc(user.email.split("@")[0])} · <a href="#" id="out">로그아웃</a></div></aside><main><div id="toast"></div>${body}</main></div>`;
+  idx.push({ l: "견적서", g: "업무 유틸리티", h: "#/util/quote" }, { l: "발주 체크", g: "업무 유틸리티", h: "#/util/order" });
+  window.__menuIdx = idx;
+  const util = `<div class="grp">업무 유틸리티</div>
+    <a class="rw ${active === "util/quote" ? "on" : ""}" href="#/util/quote" title="견적서"><span class="ic">🧾</span><span class="lb">견적서</span></a>
+    <a class="rw ${active === "util/order" ? "on" : ""}" href="#/util/order" title="발주 체크"><span class="ic">📦</span><span class="lb">발주 체크</span><span class="r" data-oc-badge>${window.OcBadge ? window.OcBadge() : ""}</span></a>`;
+  const nick = (meName || user.email.split("@")[0]);
+  const col = localStorage.getItem("sbCol") === "1", wrapAll = localStorage.getItem("wrapAll") === "1";
+  document.body.classList.toggle("wrapall", wrapAll);
+  app.innerHTML = `<div class="layout ${col ? "col" : ""}"><aside>
+    <div class="top"><a href="#/home" class="bt" title="홈(재고 알림 대시보드)으로 이동"><div class="logo">📈</div><span class="ttl">영업팀 업무 허브</span></a><button class="colbtn" id="sbcol" title="메뉴 접기/펼치기">‹</button></div>
+    <div class="find" id="sbfind" title="메뉴 검색 (Ctrl+K)">⌕ <span>메뉴 검색</span><kbd>Ctrl K</kbd></div>
+    <div class="scroll">
+      <a class="rw ${active === "home" ? "on" : ""}" href="#/home" title="재고 알림 대시보드"><span class="ic">🏠</span><span class="lb">재고 알림 대시보드</span><span class="r" data-sa-badge>${saBadge()}</span></a>
+      ${mainNav}${nav}${util}
+    </div>
+    <div class="view" title="표에서 긴 품목명을 한 줄로 줄일지, 전체를 줄바꿈해서 볼지 선택"><span>표 보기</span><div class="seg"><button data-w="0" class="${wrapAll ? "" : "on"}">한 줄</button><button data-w="1" class="${wrapAll ? "on" : ""}">전체</button></div></div>
+    <div class="me"><div class="av">${esc([...nick][0] || "")}</div><div><b>${esc(nick)}</b><small>${esc(user.email)}</small></div><a href="#" class="out" id="out" title="로그아웃">⎋</a></div></aside><main><div id="toast"></div>${body}</main></div>`;
   $("#out").onclick = e => { e.preventDefault(); sb.auth.signOut(); };
+  $("#sbcol").onclick = () => { const on = $(".layout").classList.toggle("col"); localStorage.setItem("sbCol", on ? "1" : "0"); };
+  $("#sbfind").onclick = openFind;
+  document.querySelectorAll("aside .view .seg button").forEach(b => b.onclick = () => { localStorage.setItem("wrapAll", b.dataset.w); document.body.classList.toggle("wrapall", b.dataset.w === "1"); document.querySelectorAll("aside .view .seg button").forEach(x => x.classList.toggle("on", x === b)); });
+  document.querySelectorAll("aside .sec .sh").forEach(h => h.onclick = () => {
+    const s = h.parentElement, on = s.classList.toggle("shut"), set = new Set(JSON.parse(localStorage.getItem("sbShut") || "[]"));
+    on ? set.add(s.dataset.sec) : set.delete(s.dataset.sec); localStorage.setItem("sbShut", JSON.stringify([...set]));
+  });
+  paintStatus(); loadStatus(); loadMeName();
 }
+
+// ---- 메뉴: 프로그램별 '최근 변환' 상태 표시 (오늘 ✓ / N일 전 / 기록 없음) ----
+let stMap = null, stAt = 0, meName = null, saUnread = 0;
+const saBadge = () => (saUnread ? `<span class="pill red">${saUnread > 99 ? "99+" : saUnread}</span>` : "");
+window.setSaUnread = n => { saUnread = n || 0; document.querySelectorAll("[data-sa-badge]").forEach(el => el.innerHTML = saBadge()); };
+function paintStatus() {
+  document.querySelectorAll("aside [data-st]").forEach(el => {
+    const t = stMap && stMap[el.closest("[data-pid]").dataset.pid];
+    if (!stMap) { el.textContent = ""; el.className = "st"; return; }
+    if (!t) { el.textContent = "기록 없음"; el.className = "st pill mut"; return; }
+    const d0 = x => { const d = new Date(x); d.setHours(0, 0, 0, 0); return d.getTime(); }, days = Math.round((d0(Date.now()) - d0(t)) / 864e5);
+    el.textContent = days <= 0 ? "오늘 ✓" : `${days}일 전`; el.className = "st pill " + (days <= 0 ? "ok" : "warn");
+    el.title = "마지막 변환 " + fmtT(t);
+  });
+}
+async function loadStatus(force) {
+  if (!force && stMap && Date.now() - stAt < 60000) return;
+  try {
+    const { data, error } = await sb.from("lookup").select("ns,v").eq("k", "runs").in("ns", PLUGINS.map(p => p.id + "/_meta"));
+    if (error) throw error;
+    const m = {}; for (const r of data) { const t = r.v && r.v[0] && r.v[0].t; if (t) m[r.ns.split("/")[0]] = t; }
+    stMap = m; stAt = Date.now(); paintStatus();
+  } catch (e) { console.warn("변환 상태", e); }
+}
+async function loadMeName() {
+  if (meName || !user) return;
+  try {
+    const { data } = await sb.from("stock_alert_users").select("name").eq("user_id", user.id).maybeSingle();
+    if (data && data.name) { meName = data.name; const b = $("aside .me b"), a = $("aside .me .av"); if (b) b.textContent = meName; if (a) a.textContent = [...meName][0]; }
+  } catch (e) { /* 이름이 없으면 이메일 앞부분 */ }
+}
+
+// ---- Ctrl+K 메뉴 검색 ----
+function openFind() {
+  if ($("#kov")) return;
+  const ov = document.createElement("div"); ov.id = "kov";
+  ov.innerHTML = `<div id="kbox"><input id="kin" placeholder="이동할 메뉴를 입력하세요 (예: 쿠팡, 품목, 발주)" autocomplete="off"><div id="klist"></div></div>`;
+  document.body.append(ov);
+  const inp = $("#kin"), list = $("#klist"); let cur = 0, hit = [];
+  const draw = () => {
+    const q = inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    hit = (window.__menuIdx || []).filter(x => q.every(w => (x.l + " " + x.g).toLowerCase().includes(w))).slice(0, 30);
+    if (cur >= hit.length) cur = 0;
+    list.innerHTML = hit.map((x, i) => `<a href="${x.h}" class="${i === cur ? "on" : ""}">${esc(x.l)}<small>${esc(x.g)}</small></a>`).join("") || `<div class="e">일치하는 메뉴가 없어요</div>`;
+    list.querySelectorAll("a").forEach(a => a.onclick = close);
+  };
+  const close = () => { ov.remove(); document.removeEventListener("keydown", key, true); };
+  const key = e => {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); cur = Math.min(cur + 1, hit.length - 1); draw(); list.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); cur = Math.max(cur - 1, 0); draw(); list.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter" && hit[cur]) { e.preventDefault(); location.hash = hit[cur].h; close(); }
+  };
+  ov.onmousedown = e => { if (e.target === ov) close(); };
+  document.addEventListener("keydown", key, true); inp.oninput = () => { cur = 0; draw(); }; draw(); inp.focus();
+}
+document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && user) { e.preventDefault(); openFind(); } });
+// 긴 글이 '…' 로 잘린 칸에 마우스를 올리면 전체 내용을 말풍선(title)으로 보여줌
+document.addEventListener("mouseover", e => { const td = e.target.closest && e.target.closest("td"); if (td && !td.title && td.scrollWidth > td.clientWidth + 1) td.title = td.textContent.trim(); });
 
 // ---------- 변환 화면 ----------
 // ---- 매칭 실패 품목: 변환 화면 안에서 바로 등록 (메뉴 이동 없음) ----
@@ -172,10 +261,10 @@ const PW = {};
 function runView(p) {
   const today = new Date().toISOString().slice(0, 10);
   const prev = last && last.pid === p.id ? last : null;
-  shell(p.id + "/run", `<h2>${esc(p.name)}</h2><div class="card"><div class="row">
+  shell(p.id + "/run", `<h2>${esc(p.name)}</h2><div class="runlay"><div class="runmain"><div class="card"><div class="row">
     ${(p.inputs || [{ id: "file", label: p.input }]).map(i => `<label style="flex:1 1 100%">${esc(i.label)}${i.password ? `<span class="filepw"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><input type="password" id="pw_${i.id}" class="pwin" placeholder="🔒 엑셀 비밀번호 (걸려 있으면 입력)" autocomplete="new-password" value="${esc(PW[p.id + "/" + i.id] || "")}"></span>` : `<input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}>`}</label>`).join("")}
     <label>정산 날짜<input type="date" id="date" value="${today}"></label><button id="go">변환하기</button></div>
-    <p class="mut" style="margin:12px 0 0">파일은 이 컴퓨터의 브라우저에서만 처리되며 서버로 전송되지 않습니다.</p></div><div id="res">${prev ? prev.html : ""}</div><div id="meta" class="metawrap"></div>${p.dashboard ? "" : `<div id="dash"></div>`}`);
+    <p class="mut" style="margin:12px 0 0">파일은 이 컴퓨터의 브라우저에서만 처리되며 서버로 전송되지 않습니다.</p></div><div id="res">${prev ? prev.html : ""}</div>${p.dashboard ? "" : `<div id="dash"></div>`}</div><div class="runrail"><div id="meta" class="metawrap"></div></div></div>`);
   metaPanel(p);
   document.querySelectorAll(".pwin").forEach(el => el.oninput = () => { PW[p.id + "/" + el.id.slice(3)] = el.value; });
   if (prev) { bindDownload(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
@@ -252,7 +341,7 @@ async function recordRun(p, date, files, n, errCount) {   // 변환 성공 시 �
     const { error } = await sb.from("lookup").upsert({ ns: `${p.id}/_meta`, k: "runs", v: runs.slice(0, 10) });
     if (error) throw error;
   } catch (e) { console.warn("작업 기록 저장 실패", e); }
-  metaPanel(p, true);
+  metaPanel(p, true); loadStatus(true);
 }
 async function metaPanel(p, onlyRuns) {
   const host = $("#meta"); if (!host) return;
