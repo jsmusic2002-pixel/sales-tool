@@ -316,6 +316,7 @@ function runView(p) {
       const rows = p.inputs ? null : inputs.file[0].rows;
       const maps = {};
       for (const t of p.tables) maps[t.ns] = Object.fromEntries((await fetchNs(`${p.id}/${t.ns}`)).map(r => [r.k, r.v]));
+      for (const x of p.extraNs || []) maps[x.key] = Object.fromEntries((await fetchNs(x.ns)).map(r => [r.k, r.v]));
       const r = p.run({ rows, inputs, maps, date });
       let dashDate = null, dashMsg = "";
       if (r.stats) {
@@ -364,8 +365,8 @@ async function metaPanel(p, onlyRuns) {
   let runs = [], memo = "", mstyle = {};
   try { for (const r of await fetchNs(`${p.id}/_meta`)) { if (r.k === "runs") runs = r.v; if (r.k === "memo") memo = r.v[0] || ""; if (r.k === "memo_style") mstyle = r.v[0] || {}; } } catch (e) { host.innerHTML = `<div class="card mut">작업 기록을 불러오지 못했습니다: ${esc(e.message || e)}</div>`; return; }
   const runsHtml = runs.length ? `<div class="lastrun"><div><span class="lb">마지막 업로드</span><b>${fmtT(runs[0].t)}</b></div><div><span class="lb">정산 날짜</span><b class="hl">${fmtD(runs[0].d)} (${dow(runs[0].d)})</b></div><div><span class="lb">변환 행수</span><b>${runs[0].n}행${runs[0].e ? ` <span class="err">· 미매칭 ${runs[0].e}</span>` : ""}</b></div></div>
-    ${runs[0].f && runs[0].f.length ? `<div class="mut" style="margin:6px 0 0;font-size:12px;word-break:break-all">${esc(runs[0].f.join(", "))}</div>` : ""}
-    ${runs.length > 1 ? `<table class="runlog"><tr><th>업로드 일시</th><th>정산 날짜</th><th>행수</th></tr>${runs.slice(1, 6).map(r => `<tr><td>${fmtT(r.t)}</td><td>${fmtD(r.d)} (${dow(r.d)})</td><td>${r.n}</td></tr>`).join("")}</table>` : ""}`
+    ${runs[0].f && runs[0].f.length ? `<div class="runfiles">${runs[0].f.map(f => `<div title="${esc(f)}">${esc(f)}</div>`).join("")}</div>` : ""}
+    <table class="runlog"><tr><th>업로드 일시</th><th>정산 날짜</th><th>행수</th></tr>${runs.length > 1 ? runs.slice(1, 6).map(r => `<tr><td>${fmtT(r.t)}</td><td>${fmtD(r.d)} (${dow(r.d)})</td><td>${r.n}</td></tr>`).join("") : `<tr><td colspan="3" class="mut" style="text-align:center">이전 작업 기록이 아직 없어요</td></tr>`}</table>`
     : `<p class="mut" style="margin:0">아직 변환 기록이 없습니다. 파일을 변환하면 여기에 업로드 일시와 정산 날짜가 남습니다.</p>`;
   if (onlyRuns && $("#runs")) { $("#runs").innerHTML = runsHtml; return; }
   host.innerHTML = `<div class="metagrid"><div class="card"><h3>🕘 최근 작업</h3><div id="runs">${runsHtml}</div></div>
