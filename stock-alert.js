@@ -17,8 +17,13 @@
     : a.kind === "days" ? `<span class="sa-k days">⏳ 재고 소진 임박</span>`
     : a.kind === "surge" ? `<span class="sa-k surge">🔥 판매 급증</span>`
     : `<span class="sa-k chg">${a.change_pct == null ? "📥 입고 (0→)" : (a.change_pct > 0 ? "▲ +" : "▼ ") + Number(a.change_pct).toFixed(1) + "%"}</span>`;
+  const tagOf = a => a.kind === "soldout" ? `<span class="tag sold">⛔ 품절</span>`
+    : a.kind === "min" ? `<span class="tag min">⚠ 최소수량 이하</span>`
+    : a.kind === "days" ? `<span class="tag days">⏳ 소진 임박</span>`
+    : a.kind === "surge" ? `<span class="tag surge">🔥 판매 급증</span>`
+    : `<span class="tag chg">${a.change_pct == null ? "📥 입고" : (a.change_pct > 0 ? "▲ +" : "▼ ") + Number(a.change_pct).toFixed(1) + "%"}</span>`;
   const moveTxt = a => (a.kind === "days" || a.kind === "surge")
-    ? `<b>${num(a.new_stock)}</b><div class="sa-mut" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px;margin-left:auto" title="${H(a.detail || "")}">${H(a.detail || "")}</div>`
+    ? `<b>${num(a.new_stock)}</b><div class="sa-mut" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px;margin-left:auto;text-align:right" title="${H(a.detail || "")}">${H(a.detail || "")}</div>`
     : `${num(a.prev_stock)} → <b>${num(a.new_stock)}</b>`;
   const pctTxt = a => a.change_pct == null ? "" : (a.change_pct > 0 ? "+" : "") + Number(a.change_pct).toFixed(1) + "%";
 
@@ -390,10 +395,10 @@ tr.sa-muted td{opacity:.55}
   // ---------- 첫 화면 대시보드 ----------
   let homeSeq = 0;
   async function renderHome(shell) {
-    shell("home", `<div class="sa-dash" id="sa-dash"><h2>📦 재고 알림 대시보드
-      <button class="sa-btn g" data-open="rules">⚙️ 알림 설정</button></h2>
-      <div class="sa-st sa-mut" id="sa-dst">불러오는 중...</div><div id="sa-dbody"></div></div>`);
-    document.querySelector('#sa-dash [data-open="rules"]').onclick = () => openBoard("rules");
+    shell("home", `<div class="ph"><div><h1>재고 알림 대시보드</h1><div class="sub" id="sa-dst"><span>불러오는 중...</span></div></div>
+      <div class="act"><button class="btn w" data-open="alerts">알림 내역</button><button class="btn pri" data-open="rules">⚙ 알림 설정</button></div></div>
+      <div class="chips" id="sa-chips"></div><div id="sa-dbody"></div>`);
+    document.querySelectorAll('.ph [data-open]').forEach(b => b.onclick = () => openBoard(b.dataset.open, b.dataset.open === "alerts" ? "all" : undefined));
     await fillHome();
   }
   async function fillHome() {
@@ -415,9 +420,12 @@ tr.sa-muted td{opacity:.55}
       if (seq !== homeSeq || !document.getElementById("sa-dbody")) return;
       const s = st.data;
       const dst = document.getElementById("sa-dst");
-      dst.className = "sa-st " + (s?.last_status === "error" ? "err" : "sa-mut");
-      dst.innerHTML = `${s?.last_status === "error" ? "⚠️ 수집기 오류" : "✅ 수집기 정상"} · 마지막 수집 ${when(s?.last_run_at)} · ${H(s?.last_message || "")}<br>알림 기준: ${H(ruleText())}`;
-
+      dst.className = "sub";
+      dst.innerHTML = `<span><span class="dot ${s?.last_status === "error" ? "bad" : ""}"></span>${s?.last_status === "error" ? "수집기 오류" : "수집기 정상"}</span><span>마지막 수집 ${when(s?.last_run_at)}</span><span>전체 ${num(snap.length)}개 상품</span>`;
+      const chips = document.getElementById("sa-chips");
+      if (chips) chips.innerHTML = [["📉", `변동률 ${DIR[settings.direction] ? DIR[settings.direction] + " " : ""}${Number(settings.pct_threshold)}%`], settings.soldout_always ? ["⛔", "품절 시 항상"] : null,
+        settings.days_enabled ? ["⏳", `남은 ${Number(settings.days_threshold)}일치 이하`] : null, settings.surge_enabled ? ["🔥", `일평균 ${Number(settings.surge_mult)}배 이상 급증`] : null, ["⚠️", `최소수량 ${mins.size}개 상품`]]
+        .filter(Boolean).map(([i, t]) => `<span class="chip"><i>${i}</i>${H(t)}</span>`).join("") + `<span class="chip lk" data-act="off"><i>🔕</i>알림 끈 상품 ${num(mutes.size)}개</span>`;
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const live = al.filter(a => !mutes.has(a.api_idx));
       const unread = live.filter(a => a.id > ackId).length;
@@ -434,36 +442,33 @@ tr.sa-muted td{opacity:.55}
       live.forEach(a => { const k = key(new Date(a.created_at)); if (cnt.has(k)) cnt.set(k, cnt.get(k) + 1); });
       const max = Math.max(1, ...cnt.values());
 
-      const tile = (l, v, sub, act) => `<div class="sa-tile" data-act="${act}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
-      root.innerHTML = `<div class="sa-tiles">
-          ${tile("확인 안 한 알림", num(unread), "팝업에서 확인하면 0", "alerts")}
-          ${tile("오늘 알림", num(todayN), "알림 끈 상품 제외", "alerts")}
-          ${tile("최소수량 이하", num(below.length), `최소수량 설정 ${num(mins.size)}개 중`, "below")}
-          ${tile("남은일수 부족", num(low.length), `${Number(settings.days_threshold)}일치 이하 · 발주 체크 기준`, "order")}
-          ${tile("품절 상품", num(zero.length), `전체 ${num(snap.length)}개 중`, "zero")}
-          ${tile("출고가능재고 합계", num(totalAvail), "DADA-ERP 기준", "items")}
-          ${tile("알림 끈 상품", num(mutes.size), "설정에서 다시 켤 수 있어요", "off")}
+      const kpi = (cls, ic, l, v, sub, act) => `<div class="card kpi ${cls}" data-act="${act}"><div class="ic">${ic}</div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+      const nmCell = (r, code) => `<td class="nm nmc" title="${H(plain(r))}"><b>${H(plain(r))}</b>${code ? `<small>${H(code)}</small>` : ""}</td>`;
+      const lowShown = low.slice(0, 100), dmax = Math.max(1, Number(settings.days_threshold) || 14);
+      root.innerHTML = `<div class="kpis">
+          ${kpi("", "🔔", "확인 안 한 알림", num(unread), "팝업에서 확인하면 0", "alerts")}
+          ${kpi("sky", "📅", "오늘 알림", num(todayN), "알림 끈 상품 제외", "alerts")}
+          ${kpi("warn", "⚠️", "최소수량 이하", num(below.length), `최소수량 설정 ${num(mins.size)}개 중`, "below")}
+          ${kpi("vio", "⏳", "남은일수 부족", num(low.length), `${Number(settings.days_threshold)}일치 이하`, "order")}
+          ${kpi("bad", "⛔", "품절 상품", num(zero.length), `전체 ${num(snap.length)}개 중`, "zero")}
+          ${kpi("ok", "📦", "출고가능재고 합계", num(totalAvail), "DADA-ERP 기준", "items")}
         </div>
-        <div class="sa-grid2">
-          <div class="sa-card"><h3>🔔 최근 알림 <a data-act="alerts">전체 보기</a></h3><div class="sa-scroll">
-            ${live.length ? `<table class="sa-t"><tbody>${live.slice(0, 30).map(a => `<tr><td class="sa-mut" style="white-space:nowrap">${when(a.created_at)}</td>
-              <td>${label(a)}<div class="sa-code">${H(a.code)}</div></td><td class="n">${moveTxt(a)}</td><td>${kindBadge(a)}</td></tr>`).join("")}</tbody></table>`
-              : `<div class="sa-empty">최근 14일 동안 알림이 없어요.</div>`}</div></div>
-          <div class="sa-card"><h3>⚠️ 최소수량 이하 상품 <a data-act="min">최소수량 설정</a></h3><div class="sa-scroll">
-            ${below.length ? `<table class="sa-t"><thead><tr><th>상품</th><th class="n">출고가능</th><th class="n">최소수량</th></tr></thead><tbody>${below.map(r => `<tr><td>${label(r)}<div class="sa-code">${H(r.code)}</div></td>
-              <td class="n" style="color:#b45309;font-weight:700">${num(r.stock)}</td><td class="n">${num(mins.get(r.api_idx))}</td></tr>`).join("")}</tbody></table>`
-              : `<div class="sa-empty">${mins.size ? "최소수량 이하로 떨어진 상품이 없어요." : "아직 최소수량을 정한 상품이 없어요. '최소수량 설정'에서 상품별로 입력해 보세요."}</div>`}</div></div>
+        <div class="g21">
+          <div class="card p0"><div class="ch"><h3>최근 알림</h3><span class="cnt">최근 14일</span><a data-act="alerts">전체 보기 →</a></div>
+            <div class="scroll2">${live.length ? `<table><thead><tr><th style="width:124px">시각</th><th>상품</th><th class="n" style="width:190px">재고 변화</th><th style="width:150px">유형</th></tr></thead><tbody>${live.slice(0, 30).map(a => `<tr><td style="color:var(--mut)">${when(a.created_at)}</td>${nmCell(a, a.code)}<td class="n">${moveTxt(a)}</td><td>${tagOf(a)}</td></tr>`).join("")}</tbody></table>`
+              : `<div class="empty">최근 14일 동안 알림이 없어요.</div>`}</div></div>
+          <div class="card p0"><div class="ch"><h3>남은일수 부족</h3><span class="cnt">${num(low.length)}개 · ${Number(settings.days_threshold)}일치 이하</span><a data-act="order">발주 체크 →</a></div>
+            <div class="scroll2">${lowShown.length ? `<table><tbody>${lowShown.map(r => `<tr><td class="nm nmc" title="${H(r.item_name)}"><b>${H(r.item_name)}</b><div class="meter" style="width:${Math.max(8, Math.round(100 - Math.min(1, r.days_left / dmax) * 92))}%"><i style="width:100%"></i></div></td><td class="n" style="width:84px"><span class="dayv ${r.days_left < 4 ? "r" : "o"}">${num(r.days_left)}일</span></td></tr>`).join("")}</tbody></table>`
+              : `<div class="empty">기준 이하로 남은 상품이 없어요.</div>`}</div></div>
         </div>
-        <div class="sa-card"><h3>⏳ 남은일수 부족 상품 <span class="sa-mut" style="font-weight:400;font-size:12.5px">(${num(low.length)}개 · ${Number(settings.days_threshold)}일치 이하)</span> <a data-act="order">발주 체크 열기</a></h3>
-          <div class="sa-scroll">${low.length ? `<table class="sa-t"><thead><tr><th>상품</th><th class="n">현재고</th><th class="n">일평균 판매</th><th class="n">남은 일수</th></tr></thead><tbody>${low.slice(0, 100).map(r => `<tr><td>${H(r.item_name)}</td><td class="n">${num(r.current_stock)}</td><td class="n">${num(Math.round(r.daily_avg))}</td><td class="n" style="color:#b45309;font-weight:700">${num(r.days_left)}일</td></tr>`).join("")}</tbody></table>`
-            : `<div class="sa-empty">기준 이하로 남은 상품이 없어요.</div>`}</div></div>
-        <div class="sa-card"><h3>📊 최근 14일 일별 알림 수</h3>
-          <div class="sa-bars">${days.map(d => { const v = cnt.get(key(d)); return `<div class="c" title="${d.getMonth() + 1}/${d.getDate()} 알림 ${v}건"><span>${d.getMonth() + 1}/${d.getDate()} · ${v}건</span><i style="height:${(v / max) * 100}%"></i></div>`; }).join("")}</div>
-          <div class="sa-xl">${days.map((d, i) => `<div>${i % 2 === 1 ? "" : `${d.getMonth() + 1}/${d.getDate()}`}</div>`).join("")}</div>
-        </div>
-        <div class="sa-card"><h3>⛔ 품절 상품 <span class="sa-mut" style="font-weight:400;font-size:12.5px">(${num(zero.length)}개)</span> <a data-act="zero">상품별 설정에서 보기</a></h3>
-          <div class="sa-scroll" style="max-height:220px">${zero.length ? zero.slice(0, 200).map(r => `<span class="sa-k" style="margin:0 6px 6px 0;font-weight:500">${label(r)}</span>`).join("") : `<div class="sa-empty">품절 상품이 없어요.</div>`}</div></div>`;
-      root.querySelectorAll("[data-act]").forEach(el => (el.onclick = () => {
+        <div class="g11">
+          <div class="card"><div class="ch" style="padding-left:0;padding-right:0"><h3>일별 알림 수</h3><span class="cnt">최근 14일</span></div>
+            <div class="bars">${days.map(d => { const v = cnt.get(key(d)); return `<div class="${v >= max && v > 0 ? "hi" : ""}" style="height:${Math.max(4, (v / max) * 110)}px" title="${d.getMonth() + 1}/${d.getDate()} · 알림 ${v}건"></div>`; }).join("")}</div>
+            <div class="xl">${days.map((d, i) => `<span>${i % 2 ? "" : `${d.getMonth() + 1}/${d.getDate()}`}</span>`).join("")}</div></div>
+          <div class="card"><div class="ch" style="padding-left:0;padding-right:0"><h3>품절 상품</h3><span class="cnt">${num(zero.length)}개</span><a data-act="zero">상품별 설정에서 보기 →</a></div>
+            ${zero.length ? `<div class="pills">${zero.slice(0, 60).map(r => `<span class="pl" title="${H(plain(r))}">${H(plain(r))}</span>`).join("")}${zero.length > 60 ? `<span class="pl" style="background:none;color:var(--mut)">외 ${num(zero.length - 60)}개</span>` : ""}</div>` : `<div class="empty">품절 상품이 없어요.</div>`}</div>
+        </div>`;
+      document.querySelectorAll("#sa-chips [data-act], #sa-dbody [data-act]").forEach(el => (el.onclick = () => {
         const a = el.dataset.act;
         if (a === "alerts") openBoard("alerts", "all");
         else if (a === "order") location.hash = "#/util/order";
