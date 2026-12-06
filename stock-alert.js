@@ -14,11 +14,18 @@
   const DIR = { both: "증가·감소 모두", down: "감소만", up: "증가만" };
   const kindBadge = a => a.kind === "soldout" ? `<span class="sa-k sold">⛔ 품절</span>`
     : a.kind === "min" ? `<span class="sa-k min">⚠️ 최소수량(${num(a.min_qty)}) 이하</span>`
+    : a.kind === "days" ? `<span class="sa-k days">⏳ 재고 소진 임박</span>`
+    : a.kind === "surge" ? `<span class="sa-k surge">🔥 판매 급증</span>`
     : `<span class="sa-k chg">${a.change_pct == null ? "📥 입고 (0→)" : (a.change_pct > 0 ? "▲ +" : "▼ ") + Number(a.change_pct).toFixed(1) + "%"}</span>`;
+  const moveTxt = a => (a.kind === "days" || a.kind === "surge")
+    ? `<b>${num(a.new_stock)}</b><div class="sa-mut" style="font-size:12px;white-space:normal">${H(a.detail || "")}</div>`
+    : `${num(a.prev_stock)} → <b>${num(a.new_stock)}</b>`;
   const pctTxt = a => a.change_pct == null ? "" : (a.change_pct > 0 ? "+" : "") + Number(a.change_pct).toFixed(1) + "%";
 
   let me = null, timer = null, ackId = null, busy = false, popupOpen = false;
-  let mutes = new Set(), mins = new Map(), settings = { pct_threshold: 50, direction: "both", soldout_always: true };
+  let mutes = new Set(), mins = new Map(), settings = { pct_threshold: 50, direction: "both", soldout_always: true, days_enabled: true, days_threshold: 14, surge_enabled: true, surge_mult: 3, surge_min_qty: 10 };
+  let myName = null, names = new Map(), muteInfo = new Map();   // 로그인 사용자 이름 · user_id→이름 · 알림 끈 사람/시각
+  const plain = r => `${r.name || r.api_idx || ""}${r.color ? ` (${r.color})` : ""}`;
 
   // ---------- 스타일 ----------
   const css = document.createElement("style");
@@ -38,6 +45,9 @@
 .sa-t td.n,.sa-t th.n{text-align:right;white-space:nowrap}
 .sa-mut{color:var(--mut,#6b7280)}.sa-code{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--mut,#6b7280)}
 .sa-k{display:inline-block;font-weight:700;font-size:12.5px;white-space:nowrap;padding:2px 8px;border-radius:99px;border:1px solid var(--line,#e5e7eb)}
+.sa-k.days{color:#6d28d9;background:#f5f3ff;border-color:#ddd6fe}.sa-k.surge{color:#c2410c;background:#fff7ed;border-color:#fed7aa}
+.sa-who{font-size:11px;color:var(--mut,#6b7280);margin-top:3px;white-space:nowrap}
+.sa-fs{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:12px 14px;margin:0;display:grid;gap:12px}.sa-fs legend{font-weight:700;padding:0 6px;font-size:14px}
 .sa-k.sold{color:#b91c1c;background:#fef2f2;border-color:#fecaca}.sa-k.min{color:#b45309;background:#fffbeb;border-color:#fde68a}.sa-k.chg{color:var(--tx,#111)}
 .sa-tabs{display:flex;gap:6px;flex-wrap:wrap}.sa-tabs button{background:none;color:var(--mut,#6b7280);border:1px solid var(--line,#e5e7eb);padding:6px 12px;border-radius:8px;cursor:pointer;font:inherit}
 .sa-tabs button.on{background:var(--pri,#4f46e5);color:#fff;border-color:var(--pri,#4f46e5)}
@@ -88,28 +98,74 @@ tr.sa-muted td{opacity:.55}
     }
   };
   const loadPrefs = async () => {
-    const [m, r, s] = await Promise.all([
-      fetchAll("stock_alert_mutes", "api_idx"),
+    const [m, r, st, u] = await Promise.all([
+      fetchAll("stock_alert_mutes", "api_idx,muted_by,muted_at"),
       fetchAll("stock_alert_rules", "api_idx,min_qty", q => q.not("min_qty", "is", null)),
       sb.from("stock_alert_settings").select("*").eq("id", 1).maybeSingle(),
+      sb.from("stock_alert_users").select("user_id,name"),
     ]);
+    names = new Map((u.data || []).map(x => [x.user_id, x.name]));
+    if (me && names.get(me.id)) myName = names.get(me.id);
     mutes = new Set(m.map(x => x.api_idx));
+    muteInfo = new Map(m.filter(x => x.muted_by || x.muted_at).map(x => [x.api_idx, `${names.get(x.muted_by) || "이름 없음"} · ${when(x.muted_at)}`]));
     mins = new Map(r.map(x => [x.api_idx, x.min_qty]));
-    if (s.data) settings = s.data;
+    if (st.data) settings = { ...settings, ...st.data };
   };
-  const setMute = async (api_idx, off) => {
+  // 누가 바꿨는지 기록 (stock_alert_log)
+  const logAct = async (action, api_idx, item_label, detail) => {
+    try { await sb.from("stock_alert_log").insert({ user_id: me.id, user_name: myName, action, api_idx: api_idx ?? null, item_label: item_label ?? null, detail: detail ?? null }); }
+    catch (e) { console.warn("[재고알림] 기록 실패", e); }
+  };
+  // 이름이 없는 계정은 처음 설정을 바꿀 때(또는 로그인 직후) 스스로 이름을 입력
+  async function ensureName() {
+    if (myName) return true;
+    if (!me) return false;
+    const { data } = await sb.from("stock_alert_users").select("name").eq("user_id", me.id).maybeSingle();
+    if (data?.name) { myName = data.name; names.set(me.id, myName); return true; }
+    return new Promise(resolve => {
+      document.querySelector(".sa-name")?.remove();
+      const ov = document.createElement("div");
+      ov.className = "sa-ov sa-name"; ov.style.zIndex = 1100;
+      ov.innerHTML = `<div class="sa-box" style="width:min(420px,100%);margin-top:10vh;max-height:none">
+        <div class="sa-hd"><h3>👤 이름을 입력해 주세요</h3></div>
+        <div class="sa-bd"><p class="sa-mut" style="margin:0 0 12px;font-size:13px">알림을 끄고 켜거나 기준을 바꿀 때 <b>누가 했는지</b> 기록으로 남겨요. 한 번만 입력하면 돼요.<br><span class="sa-code">${H(me.email || "")}</span></p>
+          <input class="sa-in" id="sa-nm" maxlength="20" placeholder="예) 홍길동" style="width:100%;box-sizing:border-box"><div class="sa-st err" id="sa-nm-err" style="margin:8px 0 0"></div></div>
+        <div class="sa-ft"><button class="sa-btn g" id="sa-nm-no">나중에</button><button class="sa-btn" id="sa-nm-ok">저장</button></div></div>`;
+      document.body.append(ov);
+      const inp = ov.querySelector("#sa-nm"), err = ov.querySelector("#sa-nm-err");
+      inp.focus();
+      const finish = ok => { ov.remove(); resolve(ok); };
+      const save = async () => {
+        const name = inp.value.trim();
+        if (!name) { err.textContent = "이름을 입력해 주세요."; return; }
+        const { error } = await sb.from("stock_alert_users").upsert({ user_id: me.id, email: me.email, name, updated_at: new Date().toISOString() });
+        if (error) { err.textContent = "저장 실패: " + error.message; return; }
+        myName = name; names.set(me.id, name); finish(true);
+      };
+      ov.querySelector("#sa-nm-ok").onclick = save;
+      ov.querySelector("#sa-nm-no").onclick = () => finish(false);
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
+    });
+  }
+  const setMute = async (api_idx, off, itemLabel) => {
+    if (!(await ensureName())) throw new Error("이름을 입력해야 알림 설정을 바꿀 수 있어요.");
+    const now = new Date().toISOString();
     const { error } = off
-      ? await sb.from("stock_alert_mutes").upsert({ api_idx })
+      ? await sb.from("stock_alert_mutes").upsert({ api_idx, muted_by: me.id, muted_at: now })
       : await sb.from("stock_alert_mutes").delete().eq("api_idx", api_idx);
     if (error) throw error;
-    off ? mutes.add(api_idx) : mutes.delete(api_idx);
+    if (off) { mutes.add(api_idx); muteInfo.set(api_idx, `${myName} · ${when(now)}`); } else { mutes.delete(api_idx); muteInfo.delete(api_idx); }
+    logAct(off ? "알림 끄기" : "알림 켜기", api_idx, itemLabel);
   };
-  const setMin = async (api_idx, v) => {
+  const setMin = async (api_idx, v, itemLabel) => {
+    if (!(await ensureName())) throw new Error("이름을 입력해야 알림 설정을 바꿀 수 있어요.");
+    const old = mins.get(api_idx);
     const { error } = v == null
       ? await sb.from("stock_alert_rules").delete().eq("api_idx", api_idx)
-      : await sb.from("stock_alert_rules").upsert({ api_idx, min_qty: v, updated_at: new Date().toISOString() });
+      : await sb.from("stock_alert_rules").upsert({ api_idx, min_qty: v, updated_at: new Date().toISOString(), updated_by: me.id });
     if (error) throw error;
     v == null ? mins.delete(api_idx) : mins.set(api_idx, v);
+    logAct(v == null ? "최소수량 해제" : "최소수량 설정", api_idx, itemLabel, `${old ?? "없음"} → ${v ?? "해제"}`);
   };
   const getAck = async () => {
     const { data } = await sb.from("stock_alert_ack").select("last_ack_id").eq("user_id", me.id).maybeSingle();
@@ -123,7 +179,12 @@ tr.sa-muted td{opacity:.55}
     ackId = id;
     await sb.from("stock_alert_ack").upsert({ user_id: me.id, last_ack_id: id, updated_at: new Date().toISOString() });
   };
-  const ruleText = () => `직전 대비 ${DIR[settings.direction] || ""} ${Number(settings.pct_threshold)}% 이상${settings.soldout_always ? " · 품절 시 항상" : ""} · 최소수량 ${mins.size}개 상품`;
+  const ruleText = () => [
+    `직전 대비 ${DIR[settings.direction] || ""} ${Number(settings.pct_threshold)}% 이상`,
+    settings.soldout_always ? "품절 시 항상" : "",
+    settings.days_enabled ? `남은 ${Number(settings.days_threshold)}일치 이하` : "",
+    settings.surge_enabled ? `일평균의 ${Number(settings.surge_mult)}배 이상 급증` : "",
+    `최소수량 ${mins.size}개 상품`].filter(Boolean).join(" · ");
 
   // ---------- 새 알림 확인 → 팝업 ----------
   async function check() {
@@ -148,21 +209,17 @@ tr.sa-muted td{opacity:.55}
     ov.className = "sa-ov";
     ov.innerHTML = `<div class="sa-box pop">
       <div class="sa-hd"><h3>🔔 재고 알림 ${list.length}건</h3><span class="sa-mut">${H(ruleText())}</span></div>
-      <div class="sa-bd"><table class="sa-t"><thead><tr><th>시각</th><th>상품</th><th class="n">직전 → 현재</th><th>알림</th><th><label style="display:flex;gap:4px;align-items:center;cursor:pointer;color:inherit"><input type="checkbox" class="sa-all">알림 끄기</label></th></tr></thead><tbody>
+      <div class="sa-bd"><table class="sa-t"><thead><tr><th>시각</th><th>상품</th><th class="n">직전 → 현재</th><th>알림</th></tr></thead><tbody>
       ${list.map(a => `<tr>
         <td class="sa-mut">${when(a.created_at)}</td>
         <td>${label(a)}<div class="sa-code">${H(a.code)}</div></td>
-        <td class="n">${num(a.prev_stock)} → <b>${num(a.new_stock)}</b>${a.kind !== "change" && pctTxt(a) ? `<div class="sa-mut" style="font-size:12px">${pctTxt(a)}</div>` : ""}</td>
-        <td>${kindBadge(a)}</td>
-        <td><input type="checkbox" class="sa-m" data-id="${H(a.api_idx)}" title="체크하면 이 상품은 앞으로 팝업이 뜨지 않습니다"></td></tr>`).join("")}
+        <td class="n">${moveTxt(a)}${a.kind !== "change" && pctTxt(a) ? `<div class="sa-mut" style="font-size:12px">${pctTxt(a)}</div>` : ""}</td>
+        <td>${kindBadge(a)}</td></tr>`).join("")}
       </tbody></table></div>
-      <div class="sa-ft"><span class="sa-mut" style="margin-right:auto;font-size:12.5px">체크한 상품은 앞으로 팝업이 뜨지 않아요 (설정에서 다시 켤 수 있어요)</span>
+      <div class="sa-ft"><span class="sa-mut" style="margin-right:auto;font-size:12.5px">확인하면 이 알림이 내 화면에서만 닫혀요. 다른 사람 화면은 그대로예요. 알림 끄기·켜기는 설정 열기에서 해요</span>
         <button class="sa-btn g sa-board">설정 열기</button><button class="sa-btn sa-ok">확인</button></div></div>`;
     document.body.append(ov);
-    ov.querySelector(".sa-all").onchange = e => ov.querySelectorAll(".sa-m").forEach(c => (c.checked = e.target.checked));
     const done = async openAfter => {
-      const ids = [...new Set([...ov.querySelectorAll(".sa-m:checked")].map(c => c.dataset.id))];
-      try { for (const id of ids) await setMute(id, true); } catch (e) { alert("알림 끄기 저장 실패: " + (e.message || e)); }
       await saveAck(maxId);
       ov.remove(); popupOpen = false; refreshBadge(); refreshHome();
       if (openAfter) openBoard("items");
@@ -182,7 +239,7 @@ tr.sa-muted td{opacity:.55}
     ov.className = "sa-ov board";
     ov.innerHTML = `<div class="sa-box">
       <div class="sa-hd"><h3>⚙️ 재고 알림 설정</h3>
-        <div class="sa-tabs"><button data-t="alerts">알림 내역</button><button data-t="items">상품별 설정</button><button data-t="rules">전체 기준</button></div>
+        <div class="sa-tabs"><button data-t="alerts">알림 내역</button><button data-t="items">상품별 설정</button><button data-t="rules">전체 기준</button><button data-t="log">변경 기록</button></div>
         <button class="sa-btn g sa-x">닫기</button></div>
       <div class="sa-bd"><div class="sa-st sa-mut">불러오는 중...</div><div class="sa-body"></div></div></div>`;
     document.body.append(ov);
@@ -203,7 +260,9 @@ tr.sa-muted td{opacity:.55}
       alerts = r1.data;
     } catch (e) { body.innerHTML = `<div class="sa-st err">불러오기 실패: ${H(e.message || e)}</div>`; return; }
 
-    const toggleBtn = id => `<button class="sa-tg ${mutes.has(id) ? "off" : ""}" data-id="${H(id)}">${mutes.has(id) ? "🔕 알림 꺼짐" : "🔔 알림 받음"}</button>`;
+    const toggleBtn = id => { const off = mutes.has(id), w = muteInfo.get(id);
+      return `<button class="sa-tg ${off ? "off" : ""}" data-id="${H(id)}">${off ? "🔕 알림 꺼짐" : "🔔 알림 받음"}</button>${off && w ? `<div class="sa-who">${H(w)}</div>` : ""}`; };
+    const labelOf = id => { const r = items.find(x => x.api_idx === id) || alerts.find(x => x.api_idx === id); return r ? plain(r) : id; };
     const itemMatch = r => (!q || `${r.name} ${r.code} ${r.color}`.toLowerCase().includes(q)) && (
       itemFilter === "all" ? true : itemFilter === "off" ? mutes.has(r.api_idx) : itemFilter === "on" ? !mutes.has(r.api_idx)
       : itemFilter === "min" ? mins.has(r.api_idx) : itemFilter === "below" ? mins.has(r.api_idx) && r.stock <= mins.get(r.api_idx)
@@ -217,7 +276,7 @@ tr.sa-muted td{opacity:.55}
 
     async function draw() {
       ov.querySelectorAll(".sa-tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === tab));
-      body.querySelector(".sa-search").style.display = tab === "rules" ? "none" : "";
+      body.querySelector(".sa-search").style.display = tab === "rules" || tab === "log" ? "none" : "";
       body.querySelector(".sa-cnt").textContent = `최소수량 ${mins.size}개 · 알림 끈 상품 ${mutes.size}개`;
       const opts = tab === "alerts"
         ? [["all", "전체"], ["on", "알림 받는 상품"], ["off", "알림 끈 상품"]]
@@ -226,6 +285,7 @@ tr.sa-muted td{opacity:.55}
       sel.innerHTML = opts.map(([v, t]) => `<option value="${v}" ${v === itemFilter ? "selected" : ""}>${t}</option>`).join("");
 
       if (tab === "rules") return drawRules();
+      if (tab === "log") return drawLog();
       if (tab === "items" && !items.length) {
         list.innerHTML = `<div class="sa-mut">상품 목록 불러오는 중...</div>`;
         try { items = await fetchAll("stock_snapshot", "api_idx,code,name,color,stock,discontinued", x => x.order("name", { ascending: true })); }
@@ -236,7 +296,7 @@ tr.sa-muted td{opacity:.55}
         list.innerHTML = rows.length ? `<table class="sa-t"><thead><tr><th>시각</th><th>상품</th><th class="n">직전 → 현재</th><th>알림</th><th>알림 받기</th></tr></thead><tbody>
           ${rows.map(a => `<tr class="${mutes.has(a.api_idx) ? "sa-muted" : ""}"><td class="sa-mut">${when(a.created_at)}</td>
             <td>${label(a)}<div class="sa-code">${H(a.code)}</div></td>
-            <td class="n">${num(a.prev_stock)} → <b>${num(a.new_stock)}</b></td>
+            <td class="n">${moveTxt(a)}</td>
             <td>${kindBadge(a)}</td><td>${toggleBtn(a.api_idx)}</td></tr>`).join("")}</tbody></table>
           <div class="sa-mut" style="font-size:12px;margin-top:8px">최근 1,000건까지 표시 · 기록은 90일 보관</div>`
           : `<div class="sa-empty">조건에 맞는 알림 기록이 없어요.</div>`;
@@ -257,7 +317,7 @@ tr.sa-muted td{opacity:.55}
             if (v != null && (!Number.isFinite(v) || v < 0)) { inp.classList.add("bad"); return; }
             if ((mins.get(id) ?? null) === v) return;
             inp.classList.remove("bad", "saved");
-            try { await setMin(id, v); inp.classList.add("saved"); body.querySelector(".sa-cnt").textContent = `최소수량 ${mins.size}개 · 알림 끈 상품 ${mutes.size}개`; setTimeout(() => inp.classList.remove("saved"), 1200); }
+            try { await setMin(id, v, labelOf(id)); inp.classList.add("saved"); body.querySelector(".sa-cnt").textContent = `최소수량 ${mins.size}개 · 알림 끈 상품 ${mutes.size}개`; setTimeout(() => inp.classList.remove("saved"), 1200); }
             catch (e) { inp.classList.add("bad"); alert("최소수량 저장 실패: " + (e.message || e)); }
           };
           inp.addEventListener("change", save);
@@ -267,29 +327,60 @@ tr.sa-muted td{opacity:.55}
       list.querySelectorAll(".sa-tg").forEach(b => (b.onclick = async () => {
         const id = b.dataset.id, off = !mutes.has(id);
         b.disabled = true;
-        try { await setMute(id, off); draw(); } catch (e) { alert("저장 실패: " + (e.message || e)); b.disabled = false; }
+        try { await setMute(id, off, labelOf(id)); draw(); } catch (e) { alert("저장 실패: " + (e.message || e)); b.disabled = false; }
       }));
     }
 
+    async function drawLog() {
+      list.innerHTML = `<div class="sa-mut">불러오는 중...</div>`;
+      const { data, error } = await sb.from("stock_alert_log").select("*").order("id", { ascending: false }).limit(300);
+      if (error) { list.innerHTML = `<div class="sa-st err">불러오기 실패: ${H(error.message)}</div>`; return; }
+      list.innerHTML = data.length ? `<table class="sa-t"><thead><tr><th>시각</th><th>사용자</th><th>작업</th><th>상품</th><th>내용</th></tr></thead><tbody>
+        ${data.map(r => `<tr><td class="sa-mut" style="white-space:nowrap">${when(r.at)}</td><td><b>${H(r.user_name || names.get(r.user_id) || "이름 없음")}</b></td><td style="white-space:nowrap">${H(r.action)}</td><td>${H(r.item_label || "-")}</td><td class="sa-mut">${H(r.detail || "")}</td></tr>`).join("")}</tbody></table>
+        <div class="sa-mut" style="font-size:12px;margin-top:8px">알림 끄기·켜기, 최소수량, 전체 기준 변경이 최근 300건까지 표시돼요.</div>`
+        : `<div class="sa-empty">아직 변경 기록이 없어요. 지금부터 알림 설정을 바꾸면 누가 언제 했는지 여기에 남아요.</div>`;
+    }
     function drawRules() {
+      const S = settings, who = S.updated_by ? names.get(S.updated_by) : null;
       list.innerHTML = `<form class="sa-form">
-        <label>변동률 기준 (%) — 직전 수집(5분 전) 대비 이만큼 이상 바뀌면 알림
-          <input class="sa-in" name="pct" type="number" min="1" max="1000" step="1" value="${Number(settings.pct_threshold)}" style="width:120px" required></label>
-        <label>변동 방향
-          <select class="sa-in" name="dir" style="width:200px">${Object.entries(DIR).map(([v, t]) => `<option value="${v}" ${v === settings.direction ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label class="chk"><input type="checkbox" name="sold" ${settings.soldout_always ? "checked" : ""}> 품절(0개)이 되면 변동률과 상관없이 항상 알림</label>
-        <div class="sa-mut" style="font-size:12.5px">상품별 <b>최소수량</b>과 <b>알림 끄기</b>는 '상품별 설정' 탭에서 정해요. 한 상품에 여러 조건이 겹치면 품절 → 최소수량 → 변동률 순으로 한 번만 알려요.</div>
+        <fieldset class="sa-fs"><legend>📉 변동률 알림</legend>
+          <label>변동률 기준 (%) — 직전 수집(5분 전) 대비 이만큼 이상 바뀌면 알림
+            <input class="sa-in" name="pct" type="number" min="1" max="1000" step="1" value="${Number(S.pct_threshold)}" style="width:120px" required></label>
+          <label>변동 방향
+            <select class="sa-in" name="dir" style="width:200px">${Object.entries(DIR).map(([v, t]) => `<option value="${v}" ${v === S.direction ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+          <label class="chk"><input type="checkbox" name="sold" ${S.soldout_always ? "checked" : ""}> 품절(0개)이 되면 변동률과 상관없이 항상 알림</label></fieldset>
+        <fieldset class="sa-fs"><legend>⏳ 남은일수 알림</legend>
+          <label class="chk"><input type="checkbox" name="days_on" ${S.days_enabled ? "checked" : ""}> 사용</label>
+          <label>재고가 며칠치 이하로 남으면 알림
+            <input class="sa-in" name="days" type="number" min="1" max="365" step="1" value="${Number(S.days_threshold)}" style="width:120px"></label>
+          <div class="sa-mut" style="font-size:12.5px">재고 ÷ 최근 일평균 판매로 계산해요. 기준 아래로 <b>내려가는 순간 한 번</b> 알리고, 재고가 회복됐다가 다시 내려가면 또 알려요. 발주 체크에서 제외·발주 진행 중인 품목은 빼요. 이미 기준 아래에 있는 상품은 대시보드의 '남은일수 부족' 목록에서 볼 수 있어요.</div></fieldset>
+        <fieldset class="sa-fs"><legend>🔥 급증 감지</legend>
+          <label class="chk"><input type="checkbox" name="surge_on" ${S.surge_enabled ? "checked" : ""}> 사용</label>
+          <label>평소(최근 일평균 판매)의 몇 배 이상 나가면 알림
+            <input class="sa-in" name="mult" type="number" min="1.1" max="100" step="0.1" value="${Number(S.surge_mult)}" style="width:120px"></label>
+          <label>최소 출고수량(개) — 이보다 적게 나간 건 배수가 커도 무시
+            <input class="sa-in" name="sq" type="number" min="1" step="1" value="${Number(S.surge_min_qty)}" style="width:120px"></label>
+          <div class="sa-mut" style="font-size:12.5px">오늘(한국시간 0시부터) 재고가 줄어든 합계를 기준으로 해요. 같은 날 같은 상품은 출고량이 <b>2배로 늘 때만</b> 다시 알려요. 평소 거의 안 팔리던 상품도 최소 출고수량만 넘으면 알려요.</div></fieldset>
+        <div class="sa-mut" style="font-size:12.5px">상품별 <b>최소수량</b>과 <b>알림 끄기</b>는 '상품별 설정' 탭에서 정해요. 한 상품에 여러 조건이 겹치면 품절 → 최소수량 → 변동률 순으로 하나만 알려요(남은일수·급증은 별도).</div>
         <div><button class="sa-btn" type="submit">저장</button> <span class="sa-mut sa-msg" style="font-size:13px;margin-left:8px"></span></div>
+        <div class="sa-mut" style="font-size:12px">${S.updated_at ? `마지막 변경: ${H(who || "기록 없음")} · ${when(S.updated_at)}` : ""}</div>
       </form>`;
       const f = list.querySelector("form");
       f.onsubmit = async e => {
         e.preventDefault();
-        const pct = Number(f.pct.value), msg = f.querySelector(".sa-msg");
+        const msg = f.querySelector(".sa-msg");
+        const pct = Number(f.pct.value), days = Number(f.days.value), mult = Number(f.mult.value), sq = Math.floor(Number(f.sq.value));
         if (!(pct > 0)) { msg.textContent = "변동률은 1 이상으로 입력해 주세요."; return; }
-        const row = { pct_threshold: pct, direction: f.dir.value, soldout_always: f.sold.checked, updated_at: new Date().toISOString(), updated_by: me.id };
+        if (!(days >= 1)) { msg.textContent = "남은일수는 1 이상으로 입력해 주세요."; return; }
+        if (!(mult > 1)) { msg.textContent = "급증 배수는 1보다 크게 입력해 주세요."; return; }
+        if (!(sq >= 1)) { msg.textContent = "최소 출고수량은 1 이상으로 입력해 주세요."; return; }
+        if (!(await ensureName())) { msg.textContent = "이름을 입력해야 기준을 바꿀 수 있어요."; return; }
+        const row = { pct_threshold: pct, direction: f.dir.value, soldout_always: f.sold.checked, days_enabled: f.days_on.checked, days_threshold: days,
+          surge_enabled: f.surge_on.checked, surge_mult: mult, surge_min_qty: sq, updated_at: new Date().toISOString(), updated_by: me.id };
         const { error } = await sb.from("stock_alert_settings").update(row).eq("id", 1);
         if (error) { msg.textContent = "저장 실패: " + error.message; return; }
         Object.assign(settings, row);
+        logAct("전체 기준 변경", null, null, `변동률 ${pct}%(${DIR[row.direction]})${row.soldout_always ? " · 품절 항상" : ""} / 남은일수 ${row.days_enabled ? days + "일" : "끔"} / 급증 ${row.surge_enabled ? mult + "배·최소 " + sq + "개" : "끔"}`);
         msg.textContent = "저장했어요. 다음 수집(최대 5분 후)부터 적용돼요.";
       };
     }
@@ -314,11 +405,12 @@ tr.sa-muted td{opacity:.55}
     try {
       if (ackId == null) ackId = await getAck();
       const since = new Date(Date.now() - 13 * 864e5); since.setHours(0, 0, 0, 0);
-      const [snap, al, st] = await Promise.all([
+      const [snap, al, st, , ocv] = await Promise.all([
         fetchAll("stock_snapshot", "api_idx,code,name,color,stock"),
         fetchAll("stock_alerts", "*", q => q.gte("created_at", since.toISOString()).order("id", { ascending: false })),
         sb.from("stock_sync_state").select("*").eq("id", 1).maybeSingle(),
         loadPrefs(),
+        sb.from("order_check_view").select("item_name,current_stock,daily_avg,days_left,excluded,ordered").then(r => r.data || [], () => []),
       ]);
       if (seq !== homeSeq || !document.getElementById("sa-dbody")) return;
       const s = st.data;
@@ -332,6 +424,7 @@ tr.sa-muted td{opacity:.55}
       const todayN = live.filter(a => new Date(a.created_at) >= today).length;
       const zero = snap.filter(r => r.stock === 0 && !mutes.has(r.api_idx));
       const below = snap.filter(r => mins.has(r.api_idx) && r.stock <= mins.get(r.api_idx) && !mutes.has(r.api_idx)).sort((a, b) => a.stock - b.stock);
+      const low = (ocv || []).filter(r => !r.excluded && !r.ordered && Number(r.current_stock) > 0 && r.days_left != null && Number(r.days_left) <= Number(settings.days_threshold)).sort((x, y) => x.days_left - y.days_left);
       const totalAvail = snap.reduce((t, r) => t + (r.stock || 0), 0);
 
       // 최근 14일 일별 알림 수 (알림 끈 상품 제외)
@@ -346,6 +439,7 @@ tr.sa-muted td{opacity:.55}
           ${tile("확인 안 한 알림", num(unread), "팝업에서 확인하면 0", "alerts")}
           ${tile("오늘 알림", num(todayN), "알림 끈 상품 제외", "alerts")}
           ${tile("최소수량 이하", num(below.length), `최소수량 설정 ${num(mins.size)}개 중`, "below")}
+          ${tile("남은일수 부족", num(low.length), `${Number(settings.days_threshold)}일치 이하 · 발주 체크 기준`, "order")}
           ${tile("품절 상품", num(zero.length), `전체 ${num(snap.length)}개 중`, "zero")}
           ${tile("출고가능재고 합계", num(totalAvail), "DADA-ERP 기준", "items")}
           ${tile("알림 끈 상품", num(mutes.size), "설정에서 다시 켤 수 있어요", "off")}
@@ -353,13 +447,16 @@ tr.sa-muted td{opacity:.55}
         <div class="sa-grid2">
           <div class="sa-card"><h3>🔔 최근 알림 <a data-act="alerts">전체 보기</a></h3><div class="sa-scroll">
             ${live.length ? `<table class="sa-t"><tbody>${live.slice(0, 30).map(a => `<tr><td class="sa-mut" style="white-space:nowrap">${when(a.created_at)}</td>
-              <td>${label(a)}<div class="sa-code">${H(a.code)}</div></td><td class="n">${num(a.prev_stock)} → <b>${num(a.new_stock)}</b></td><td>${kindBadge(a)}</td></tr>`).join("")}</tbody></table>`
+              <td>${label(a)}<div class="sa-code">${H(a.code)}</div></td><td class="n">${moveTxt(a)}</td><td>${kindBadge(a)}</td></tr>`).join("")}</tbody></table>`
               : `<div class="sa-empty">최근 14일 동안 알림이 없어요.</div>`}</div></div>
           <div class="sa-card"><h3>⚠️ 최소수량 이하 상품 <a data-act="min">최소수량 설정</a></h3><div class="sa-scroll">
             ${below.length ? `<table class="sa-t"><thead><tr><th>상품</th><th class="n">출고가능</th><th class="n">최소수량</th></tr></thead><tbody>${below.map(r => `<tr><td>${label(r)}<div class="sa-code">${H(r.code)}</div></td>
               <td class="n" style="color:#b45309;font-weight:700">${num(r.stock)}</td><td class="n">${num(mins.get(r.api_idx))}</td></tr>`).join("")}</tbody></table>`
               : `<div class="sa-empty">${mins.size ? "최소수량 이하로 떨어진 상품이 없어요." : "아직 최소수량을 정한 상품이 없어요. '최소수량 설정'에서 상품별로 입력해 보세요."}</div>`}</div></div>
         </div>
+        <div class="sa-card"><h3>⏳ 남은일수 부족 상품 <span class="sa-mut" style="font-weight:400;font-size:12.5px">(${num(low.length)}개 · ${Number(settings.days_threshold)}일치 이하)</span> <a data-act="order">발주 체크 열기</a></h3>
+          <div class="sa-scroll">${low.length ? `<table class="sa-t"><thead><tr><th>상품</th><th class="n">현재고</th><th class="n">일평균 판매</th><th class="n">남은 일수</th></tr></thead><tbody>${low.slice(0, 100).map(r => `<tr><td>${H(r.item_name)}</td><td class="n">${num(r.current_stock)}</td><td class="n">${num(Math.round(r.daily_avg))}</td><td class="n" style="color:#b45309;font-weight:700">${num(r.days_left)}일</td></tr>`).join("")}</tbody></table>`
+            : `<div class="sa-empty">기준 이하로 남은 상품이 없어요.</div>`}</div></div>
         <div class="sa-card"><h3>📊 최근 14일 일별 알림 수</h3>
           <div class="sa-bars">${days.map(d => { const v = cnt.get(key(d)); return `<div class="c" title="${d.getMonth() + 1}/${d.getDate()} 알림 ${v}건"><span>${d.getMonth() + 1}/${d.getDate()} · ${v}건</span><i style="height:${(v / max) * 100}%"></i></div>`; }).join("")}</div>
           <div class="sa-xl">${days.map((d, i) => `<div>${i % 2 === 1 ? "" : `${d.getMonth() + 1}/${d.getDate()}`}</div>`).join("")}</div>
@@ -369,6 +466,7 @@ tr.sa-muted td{opacity:.55}
       root.querySelectorAll("[data-act]").forEach(el => (el.onclick = () => {
         const a = el.dataset.act;
         if (a === "alerts") openBoard("alerts", "all");
+        else if (a === "order") location.hash = "#/util/order";
         else openBoard("items", a === "items" ? "all" : a);
       }));
     } catch (e) {
@@ -391,6 +489,7 @@ tr.sa-muted td{opacity:.55}
   function start() {
     fab.style.display = "block";
     tick();
+    setTimeout(() => ensureName().catch(() => {}), 2500);   // 이름이 없는 계정은 스스로 입력
     clearInterval(timer);
     timer = setInterval(tick, POLL_MS);
   }
