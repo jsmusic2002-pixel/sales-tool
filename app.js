@@ -63,7 +63,7 @@ function shell(active, body) {
     const items = sec.items.map(([id, label]) => [PLUGINS.find(p => p.id === id), label]).filter(([p]) => p);
     return `<div class="sec c${n % 4} ${shut.has(sec.title) && !items.some(([p]) => active.startsWith(p.id + "/")) ? "shut" : ""}" data-sec="${esc(sec.title)}"><div class="sh" title="${esc(sec.title)}"><div class="av ${sec.icon.length > 2 ? "n" : ""}">${esc(sec.icon)}</div><span class="nm">${esc(sec.title)}</span><span class="cnt">${items.length}</span><span class="car">▾</span></div><div class="pg">${items.map(([p, l]) => progNav(p, l, n)).join("")}</div></div>`;
   }).join("");
-  idx.push({ l: "견적서", g: "업무 유틸리티", h: "#/util/quote" }, { l: "발주 체크", g: "업무 유틸리티", h: "#/util/order" }, { l: "플레이오토 판독기", g: "정아람", h: "#/util/pa" });
+  idx.push({ l: "견적서", g: "업무 유틸리티", h: "#/util/quote" }, { l: "발주 체크", g: "업무 유틸리티", h: "#/util/order" }, { l: "플레이오토 판독기", g: "정아람", h: "#/util/pa" }, { l: "로켓그로스 입고생성", g: "업무 유틸리티", h: "#/util/rgin" });
   window.__menuIdx = idx;
   const util = `<div class="grp">업무 유틸리티</div>
     <a class="rw ${active === "util/quote" ? "on" : ""}" href="#/util/quote" title="견적서"><span class="ic">🧾</span><span class="lb">견적서</span></a>
@@ -75,7 +75,7 @@ function shell(active, body) {
     <div class="find" id="sbfind" title="메뉴 검색 (Ctrl+K)">⌕ <span>메뉴 검색</span><kbd>Ctrl K</kbd></div>
     <div class="scroll">
       <a class="rw ${active === "home" ? "on" : ""}" href="#/home" title="재고 알림 대시보드"><span class="ic">🏠</span><span class="lb">재고 알림 대시보드</span><span class="r" data-sa-badge>${saBadge()}</span></a>
-      ${mainNav}${nav}${window.PaNav ? window.PaNav(active) : ""}${util}
+      ${mainNav}${nav}${window.PaNav ? window.PaNav(active) : ""}${util}${window.RgUtil ? window.RgUtil(active) : ""}
     </div>
     <div class="me"><div class="av">${esc([...nick][0] || "")}</div><div><b>${esc(nick)}</b><small>${esc(user.email)}</small></div><a href="#" class="out" id="out" title="로그아웃">⎋</a></div></aside><main><div id="toast"></div>${body}</main></div>`;
   $("#out").onclick = e => { e.preventDefault(); sb.auth.signOut(); };
