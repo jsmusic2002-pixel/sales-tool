@@ -13,6 +13,17 @@
   function parseBoxes(text) {
     const lines = String(text || "").split(/\r?\n|\t/).map(S).filter(Boolean);
     const boxes = []; let box = null, last = "", pend = null;
+    if (lines.includes("입고생성") && !lines.some(l => /^박스\s*\d+$/.test(l))) {   // 합포장(1박스) 양식: 상품명 / 옵션ID / 소비기한 / 제조일자 / 입고생성 N / 입고완료 N / 판매개시 N
+      box = { n: 1, declared: null, items: [] }; boxes.push(box); let want = false;
+      for (const l of lines) {
+        if (/^(등록상품명,?\s*옵션명|소비기한|제조일자|상품수|해당없음|입고완료|판매개시)$/.test(l)) continue;
+        if (/^옵션\s*ID/i.test(l)) { pend = { name: last, optId: (l.match(/\d+/) || [""])[0], qty: null }; box.items.push(pend); want = false; continue; }
+        if (l === "입고생성") { want = true; continue; }
+        if (/^[\d,]+$/.test(l)) { if (want && pend && pend.qty == null) { pend.qty = +l.replace(/,/g, ""); pend = null; want = false; } continue; }
+        if (!pend) last = l;
+      }
+      return boxes;
+    }
     for (const l of lines) {
       let m;
       if (/^(박스명|등록상품명,?\s*옵션명|상품수)$/.test(l)) continue;
@@ -107,7 +118,7 @@
       <datalist id="rg-dl">${Object.keys(saved).map(k => `<option value="${H(k)}">`).join("")}</datalist>
       ${cards.map((c, i) => `<div class="card rg-c"><div class="rg-ch"><b>센터 ${i + 1}</b><input class="nm" list="rg-dl" placeholder="센터명 (예: 안산3)" data-c="${i}:name" value="${H(c.name)}"><input class="bx" type="number" min="1" placeholder="박스 수" data-c="${i}:total" value="${H(c.total)}"><span class="hint">${saved[S(c.name)] ? "✓ 저장된 주소가 있어요 (비워두면 자동 사용)" : ""}</span><button class="btn w x" data-rm="${i}">삭제</button></div>
         <div class="rg-g"><div><label>① 센터 연락처·주소 (텍스트 복사 붙여넣기)</label><textarea data-c="${i}:addrText" placeholder="연락처 및 주소&#10;안산3&#10;주소 …&#10;우편번호 …&#10;전화번호 …">${H(c.addrText)}</textarea></div>
-        <div><label>② 쿠팡 상품목록 > 박스별 화면 (전체 선택 후 복사 붙여넣기)</label><textarea data-c="${i}:items" placeholder="박스 1&#10;상품 1, 상품수량 120&#10;상품명, 옵션명&#10;옵션ID: …&#10;120">${H(c.items)}</textarea></div></div></div>`).join("")}
+        <div><label>② 쿠팡 상품목록 복사 붙여넣기 (박스별 화면 · 1박스 합포장 화면 모두 가능)</label><textarea data-c="${i}:items" placeholder="박스 1&#10;상품 1, 상품수량 120&#10;상품명, 옵션명&#10;옵션ID: …&#10;120">${H(c.items)}</textarea></div></div></div>`).join("")}
       <div id="rg-out"></div>`;
     document.getElementById("rg-d").onchange = e => { date = e.target.value.replace(/-/g, "") || date; };
     document.getElementById("rg-add").onclick = () => { sync(); cards.push({ name: "", total: "", addrText: "", items: "" }); out = null; draw(); };
