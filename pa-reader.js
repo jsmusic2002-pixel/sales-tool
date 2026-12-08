@@ -219,7 +219,88 @@
     return { issues, rows, summary };
   }
 
-  window.PaReader = { compare, ratio };
+  // ---------- 코어 2: 상품별 출고 수량 비교 (플레이오토 주문 ↔ ERP 통합내역보기) ----------
+  // er: [{구분, 상품코드, 상품명, 바코드, 수량}]   db: compare 와 같음
+  // 주문별 매칭 없이 "상품별 합계"만 비교하고, 차이가 나는 상품에 의심되는 이유를 붙여 줍니다.
+  const EXTRA_Q = /전단지|사은품|택배비|QR|쇼핑백/;
+  const bcOf = v => S(v).replace(/\.0+$/, "");
+  function compareQty(pa, er, db) {
+    const prod = db.products || {}, sets = db.sets || {};
+    const byName = {}; for (const v of Object.values(prod)) byName[S(v[1])] = v;
+    const items1 = (o, q) => {
+      if (sets[o]) { const out = []; for (const n of S(sets[o][1]).split("\n").map(S).filter(Boolean)) { const pr = prod[n]; if (!pr) return null; out.push([pr, q]); } return out.length ? out : null; }
+      return prod[o] ? [[prod[o], q]] : null;
+    };
+    const parseSel = (opt, q) => {
+      const out = [];
+      for (const m of opt.matchAll(/선택\d+:\s*\d+\.\s*모락 츄잉\s*(.+?)\s*\((.+?)\)\/(\d+)개/g)) {
+        const c = CMAP.find(x => x[0] === m[1].trim()); if (!c) return null;
+        const nm = `모락 츄잉 ${c[1]}(${m[2]})`; out.push([byName[nm] || ["", nm], +m[3] * q]);
+      }
+      return out.length ? out : null;
+    };
+    const fuzzy = opt => {
+      const norm = s => s.replace(/★/g, "").replace(/ /g, "").replace(/\//g, "");
+      const base = norm(opt.replace(/★1\+1★/g, ""));
+      const hit = Object.keys(prod).find(k => norm(k) === base); if (hit) return hit;
+      let best = null, bs = 0.85;
+      for (const k of [...Object.keys(sets), ...Object.keys(prod)]) { const sc = ratio(opt, k); if (sc >= bs) { bs = sc; best = k; } }
+      return best;
+    };
+    const resolve = (opt, q) => {
+      let e = items1(opt, q); if (e) return e;
+      e = parseSel(opt, q); if (e) return e;
+      const k = fuzzy(opt); if (!k) return null;
+      e = items1(k, q); if (!e) return null;
+      if (opt.includes("1+1") && !sets[k] && e.length === 1) e = [[e[0][0], e[0][1] * 2]];
+      return e;
+    };
+    const exp = new Map(), got = new Map(), unresolved = [], skipped = new Map();
+    let paRows = 0, paQty = 0, expQty = 0, gotQty = 0;
+    for (const r of pa) {
+      const opt = S(r["전체옵션(옵션+추가구매)"]), q = parseInt(S(r["주문수량"]), 10) || 0; if (!opt && !q) continue;
+      paRows++; paQty += q;
+      const e = resolve(opt, q);
+      if (!e) { unresolved.push({ opt, q, src: r._src || "" }); continue; }
+      for (const [pr, qq] of e) {
+        const name = S(pr[1]);
+        if (EXTRA_Q.test(name)) { addTo(skipped, name, qq); continue; }
+        const key = bcOf(pr[0]) || "n:" + canon(name);
+        const x = exp.get(key) || { key, name, bar: bcOf(pr[0]), q: 0, from: [] }; x.q += qq; expQty += qq;
+        x.from.push({ opt, q: qq, orders: q, src: r._src || "", plus: opt.includes("1+1") }); exp.set(key, x);
+      }
+    }
+    for (const r of er) {
+      const name = S(r["상품명"]), q = Number(r["수량"]) || 0; if (!name && !S(r["바코드"])) continue;
+      if (EXTRA_Q.test(name)) { addTo(skipped, name, q); continue; }
+      const bar = bcOf(r["바코드"]), key = bar || "n:" + canon(name);
+      const x = got.get(key) || { key, name, bar, code: S(r["상품코드"]), q: 0 }; x.q += q; gotQty += q; got.set(key, x);
+    }
+    // 바코드가 달라도 이름이 같은 상품은 한 줄로 합침
+    const gByCanon = new Map([...got.values()].map(g => [canon(g.name), g]));
+    for (const x of exp.values()) if (!got.has(x.key)) { const g = gByCanon.get(canon(x.name)); if (g && !exp.has(g.key)) { got.delete(g.key); g.key = x.key; got.set(x.key, g); } }
+    const lines = [];
+    for (const key of new Set([...exp.keys(), ...got.keys()])) {
+      const e = exp.get(key), g = got.get(key), ex = e ? e.q : 0, gq = g ? g.q : 0, diff = gq - ex;
+      lines.push({ key, name: (g && g.name) || e.name, code: (g && g.code) || "", bar: (e && e.bar) || (g && g.bar) || "", exp: ex, got: gq, diff, from: e ? e.from : [], hints: [], status: diff === 0 ? "ok" : !e ? "erp" : !g ? "miss" : diff < 0 ? "less" : "more" });
+    }
+    // 의심 사유
+    const grp = new Map(); for (const l of lines) if (l.diff) { const b = cbase(canon(l.name)); (grp.get(b) || grp.set(b, []).get(b)).push(l); }
+    for (const l of lines) {
+      if (!l.diff) continue;
+      const n = Math.abs(l.diff), plus = l.from.filter(f => f.plus).reduce((a, f) => a + f.orders, 0);
+      if (l.status === "erp") l.hints.push("플레이오토 주문에는 없는 상품이에요 (수동 등록이거나 다른 옵션으로 나갔을 수 있어요)");
+      else if (l.status === "miss") l.hints.push("ERP 출고에 없어요 — 출고 누락이 의심돼요");
+      if (l.diff < 0 && plus && n === plus) l.hints.push(`★1+1★ ${plus}건이 1개씩만 등록된 것 같아요`);
+      const one = l.from.find(f => f.q === n && l.status !== "miss"); if (one) l.hints.push(`'${one.opt}' 주문 ${one.orders}건분(${n}개)이 ${l.diff < 0 ? "빠졌을" : "더 들어갔을"} 수 있어요`);
+      const g = grp.get(cbase(canon(l.name))); if (g && g.length > 1 && g.reduce((a, x) => a + x.diff, 0) === 0) l.hints.push("같은 상품의 다른 색상·옵션과 수량이 서로 반대로 어긋나요 — 색상이 바뀌어 나갔는지 확인하세요");
+    }
+    lines.sort((a, b) => (a.diff ? 0 : 1) - (b.diff ? 0 : 1) || Math.abs(b.diff) - Math.abs(a.diff) || a.name.localeCompare(b.name, "ko"));
+    const bad = lines.filter(l => l.diff).length;
+    return { mode: "qty", lines, unresolved, skipped: [...skipped].map(([name, q]) => ({ name, q })), summary: { paRows, paQty, expQty, gotQty, items: lines.length, ok: lines.length - bad, bad, unresolvedQty: unresolved.reduce((a, x) => a + x.q, 0) } };
+  }
+
+  window.PaReader = { compare, compareQty, ratio };
   if (typeof document === "undefined") return;   // node 테스트용 — 아래는 브라우저 화면
 
   // =====================================================================
@@ -269,9 +350,9 @@
   window.QuoteView = shell => location.hash.startsWith("#/util/pa") ? view(shell) : base(shell);
 
   // ---------- 파일 읽기 ----------
-  const readSheet = async file => {
+  const readSheet = async (file, raw) => {   // raw: 바코드 같은 긴 숫자가 1.2E+12 로 바뀌지 않게 원본 값 그대로
     const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: false });
+    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: !!raw });
   };
   const need = (rows, cols, label) => {
     const have = new Set(Object.keys(rows[0] || {})), miss = cols.filter(c => !have.has(c));
@@ -291,12 +372,12 @@
 
   function paint() {
     if (!root()) return;
-    res ? paintResult() : paintUpload();
+    res ? (res.mode === "qty" ? paintQty() : paintResult()) : paintUpload();
   }
 
   // ---------- ① 업로드 ----------
   async function paintUpload(busy) {
-    document.getElementById("pa-sub").innerHTML = `<span>플레이오토에서 수집한 주문과 DADA-ERP 출고등록을 맞춰 보고, 수량·품목·주소가 어긋난 건을 찾아줍니다</span><span>🔒 파일은 이 브라우저에서만 처리돼요</span>`;
+    document.getElementById("pa-sub").innerHTML = `<span>플레이오토 주문과 DADA-ERP 파일을 맞춰 보고, 어긋난 출고 수량·품목·주소를 찾아줍니다</span><span>🔒 파일은 이 브라우저에서만 처리돼요</span>`;
     document.getElementById("pa-act").innerHTML = "";
     const f = (list, rm) => list.map((x, i) => `<span class="pa-f"><i>✓</i>${H(x.name)} <small>${num(x.n)}행</small><button data-rm="${rm}:${i}" title="빼기">✕</button></span>`).join("");
     root().innerHTML = `<div class="pa-up"><div>
@@ -304,19 +385,22 @@
         <div class="pa-step"><div class="pa-no">1</div><div style="flex:1"><h4>플레이오토 수집 파일 <small>· 오전, 오후 등 여러 개를 한꺼번에</small></h4>
           <label class="pa-drop" data-drop="pa"><input type="file" id="pa-in-pa" accept=".xls,.xlsx" multiple><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span>.xls / .xlsx · 주문 목록 (수령자명·주문수량·전체옵션)</span></label>
           <div class="pa-files">${f(paFiles, "pa")}</div></div></div>
-        <div class="pa-step"><div class="pa-no">2</div><div style="flex:1"><h4>DADA-ERP 출고등록 파일</h4>
-          <label class="pa-drop" data-drop="er"><input type="file" id="pa-in-er" accept=".xls,.xlsx"><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span>.xlsx · 출고등록_날짜시간.xlsx</span></label>
+        <div class="pa-step"><div class="pa-no">2</div><div style="flex:1"><h4>DADA-ERP 파일 <small>· 통합내역보기(상품별 수량) 또는 출고등록(주문별)</small></h4>
+          <label class="pa-drop" data-drop="er"><input type="file" id="pa-in-er" accept=".xls,.xlsx"><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span>.xlsx · 통합내역보기_날짜시간.xlsx / 출고등록_날짜시간.xlsx (자동으로 구분해요)</span></label>
           <div class="pa-files">${erFile ? f([erFile], "er") : ""}</div></div></div>
-        <div class="pa-step" style="align-items:center"><div class="pa-no">3</div><div style="flex:1"><h4 style="margin:0">판독하기</h4><div class="hint" style="margin-top:2px">품목코드·특별매칭 DB는 사이트에 저장된 [DB]품목매칭 · [DB]특별매칭을 그대로 사용해요</div></div>
+        <div class="pa-step" style="align-items:center"><div class="pa-no">3</div><div style="flex:1"><h4 style="margin:0">판독하기</h4><div class="hint" style="margin-top:2px">${erFile && erFile.kind === "qty" ? "상품별 출고 수량을 비교해요 (옵션 해석은 사이트에 저장된 품목 DB를 써요)" : "품목코드·특별매칭 DB는 사이트에 저장된 [DB]품목매칭 · [DB]특별매칭을 그대로 사용해요"}</div></div>
           <button class="btn" id="pa-go" style="height:40px;padding:0 22px" ${paFiles.length && erFile && !busy ? "" : "disabled"}>${busy ? "판독 중…" : "판독하기"}</button></div>
       </div><div id="pa-err"></div></div>
       <div style="display:grid;gap:16px">
-        <div class="card" style="margin:0"><h3 style="margin:0 0 12px;font-size:15px">🔎 이런 것들을 확인해요</h3><div class="pa-chk">
+        <div class="card" style="margin:0"><h3 style="margin:0 0 12px;font-size:15px">🔎 이런 것들을 확인해요</h3><div class="pa-chk">${erFile && erFile.kind === "qty" ? `
+          <div><i>1</i><span><b>상품별 출고 수량</b> 플레이오토 주문(세트 풀어서)과 ERP 출고 수량이 같은지</span></div>
+          <div><i>2</i><span><b>의심 가는 차이</b> 부족·초과 수량과 이유(1+1 누락, 색상 바뀜, 출고 누락 등)</span></div>
+          <div><i>3</i><span><b>자동 제외</b> 전단지·쇼핑백·사은품은 비교에서 빼요</span></div>` : `
           <div><i>1</i><span><b>출고 누락</b> 플레이오토에는 있는데 ERP에 등록 안 된 주문</span></div>
           <div><i>2</i><span><b>수량·세트 오류</b> 1+1, 세트, 묶음의 출고 수량이 맞는지</span></div>
           <div><i>3</i><span><b>품목·색상 오류</b> 주문한 옵션과 다른 상품이 나가는지</span></div>
           <div><i>4</i><span><b>주소·수령자 불일치</b> 오배송 위험</span></div>
-          <div><i>5</i><span><b>ERP에만 있는 건</b> 파일에 없는 수동 등록 확인</span></div></div></div>
+          <div><i>5</i><span><b>ERP에만 있는 건</b> 파일에 없는 수동 등록 확인</span></div>`}</div></div>
         <div class="card" style="margin:0"><h3 style="margin:0 0 12px;font-size:15px">🕘 최근 판독</h3><div id="pa-runs" class="hint">불러오는 중…</div></div></div></div>`;
     bindUpload(); loadRuns();
   }
@@ -328,7 +412,10 @@
         for (const file of files) {
           const rows = await readSheet(file);
           if (kind === "pa") { need(rows, ["수령자명", "주문수량", "전체옵션(옵션+추가구매)", "판매사이트 주문번호"], file.name); paFiles = paFiles.filter(x => x.name !== file.name); paFiles.push({ name: file.name, rows, n: rows.length }); }
-          else { need(rows, ["수령자", "주문번호", "상품"], file.name); erFile = { name: file.name, rows, n: rows.length }; }
+          else if (rows[0] && "상품명" in rows[0] && "수량" in rows[0] && !("수령자" in rows[0])) {   // 통합내역보기 (상품별 수량)
+            const raw = await readSheet(file, true); need(raw, ["상품명", "바코드", "수량"], file.name);
+            const data = raw.filter(r => S(r["상품명"]) || S(r["바코드"])); erFile = { name: file.name, kind: "qty", rows: data, n: data.length };
+          } else { need(rows, ["수령자", "주문번호", "상품"], file.name); erFile = { name: file.name, kind: "order", rows, n: rows.length }; }
         }
         paintUpload();
       } catch (e) { err(e.message || String(e)); }
@@ -363,11 +450,56 @@
       const db = { products: Object.fromEntries(pr.map(r => [S(r.k), r.v])), sets: Object.fromEntries(st.map(r => [S(r.k), r.v])) };
       const pa = paFiles.flatMap(f => f.rows.map(r => ({ ...r, _src: srcOf(f.name) })));
       await new Promise(r => setTimeout(r, 30));   // 로딩 표시가 그려질 시간
-      res = compare(pa, erFile.rows, db); res.at = Date.now(); res.files = paFiles.map(f => f.name).concat(erFile.name);
+      res = erFile.kind === "qty" ? compareQty(pa, erFile.rows, db) : compare(pa, erFile.rows, db); res.at = Date.now(); res.files = paFiles.map(f => f.name).concat(erFile.name);
       mark = {}; tab = res.summary.bad ? "need" : "all"; q = ""; seg = "all";
       sb.from("lookup").upsert({ ns: NS, k: new Date(res.at).toISOString(), v: [String(res.summary.bad), String(res.summary.info), String(res.summary.paRows), res.files.join(" · ")] }).then(() => {});
       paint();
     } catch (e) { paintUpload(); const el = document.getElementById("pa-err"); if (el) el.innerHTML = `<div class="toast bad" style="position:static;margin-top:12px">${H(e.message || String(e))}</div>`; }
+  }
+
+  // ---------- ③-B 결과: 상품별 수량 ----------
+  const QST = { less: ["ERP 부족", "nf"], more: ["ERP 초과", "adr"], miss: ["출고 누락 의심", "nf"], erp: ["ERP에만 있음", "eo"], ok: ["일치", "ok"] };
+  const sgn = n => (n > 0 ? "+" : "") + num(n);
+  function paintQty() {
+    const s = res.summary, t = x => new Date(x).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const bad = !!(s.bad || res.unresolved.length);
+    document.getElementById("pa-sub").innerHTML = `<span><i class="dot ${bad ? "bad" : ""}"></i>${bad ? "확인이 필요한 수량 차이가 있어요" : "상품별 출고 수량이 모두 맞아요"}</span><span>${H(res.files.join(" · "))}</span><span>판독 ${t(res.at)}</span>`;
+    document.getElementById("pa-act").innerHTML = `<button class="btn w" id="pa-again">↩ 다시 판독</button><button class="btn" id="pa-xls">⬇ 결과 엑셀 저장</button>`;
+    const diffQty = res.lines.reduce((a, l) => a + Math.abs(l.diff), 0);
+    const un = res.unresolved.length;
+    root().innerHTML = `<div class="pa-verdict ${bad ? "" : "good"}"><div class="big">${bad ? "⚠️" : "✅"}</div><div><b>${s.bad ? `의심 가는 상품이 ${s.bad}개 있어요 (수량 차이 합계 ${num(diffQty)}개).` : un ? "수량이 어긋난 상품은 없지만, 비교하지 못한 주문이 있어요." : "플레이오토 주문과 ERP 출고 수량이 모든 상품에서 같아요."}</b><small>${s.ok}/${s.items}개 상품 일치${un ? ` · 상품을 찾지 못한 주문 ${un}건(${num(s.unresolvedQty)}개)은 비교에서 빠졌어요` : ""}${res.skipped.length ? ` · ${res.skipped.map(x => `${x.name.replace(/^\[[^\]]*\]/, "")} ${num(x.q)}개`).join(", ")} 제외` : ""}</small></div></div>
+      <div class="pa-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+        <div class="card pa-kpi"><div class="l">플레이오토 주문</div><div class="v">${num(s.paRows)}<small> 행</small></div><div class="s">주문수량 ${num(s.paQty)}개</div></div>
+        <div class="card pa-kpi"><div class="l">플레이오토 예상 출고</div><div class="v">${num(s.expQty)}<small> 개</small></div><div class="s">세트·1+1 풀어서 계산</div></div>
+        <div class="card pa-kpi ${s.gotQty === s.expQty ? "ok" : ""}"><div class="l">ERP 출고</div><div class="v">${num(s.gotQty)}<small> 개</small></div><div class="s">전단지 등 부속 제외</div></div>
+        <div class="card pa-kpi ${s.bad ? "bad" : "ok"}"><div class="l">차이 나는 상품</div><div class="v">${s.bad}<small> / ${s.items}</small></div><div class="s">${s.bad ? "아래에서 이유를 확인하세요" : "모두 일치"}</div></div></div>
+      <div class="card p0" style="padding:0;margin:0"><div class="toolbar" id="pa-tb"></div><div class="wrap" id="pa-list"></div></div>`;
+    document.getElementById("pa-again").onclick = () => { res = null; paFiles = []; erFile = null; paint(); };
+    document.getElementById("pa-xls").onclick = saveQty;
+    drawQty();
+  }
+  function drawQty() {
+    const s = res.summary, tabs = [["need", "확인 필요", s.bad + (res.unresolved.length ? 1 : 0), "red"], ["all", "전체 상품", s.items]];
+    const tb = document.getElementById("pa-tb");
+    tb.innerHTML = `<div class="tabs">${tabs.map(([k, l, n, c]) => `<button class="tab ${tab === k ? "on" : ""}" data-t="${k}">${l} <em ${c && n ? 'style="background:#ef4444;color:#fff"' : ""}>${n}</em></button>`).join("")}</div><span class="sp"></span><div class="search"><input id="pa-q" placeholder="상품명·코드 검색" value="${H(q)}"></div>`;
+    tb.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { tab = b.dataset.t; drawQty(); });
+    document.getElementById("pa-q").oninput = e => { q = e.target.value.trim(); drawQtyBody(); };
+    drawQtyBody();
+  }
+  function drawQtyBody() {
+    const ql = q.toLowerCase(), el = document.getElementById("pa-list");
+    const rows = res.lines.filter(l => (tab === "all" || l.diff) && (!ql || [l.name, l.code, l.bar].some(x => String(x).toLowerCase().includes(ql))));
+    const srcOf2 = l => { const m = {}; for (const f of l.from) m[f.opt] = (m[f.opt] || 0) + f.q; return Object.entries(m).map(([o, n]) => `${o} ×${n}`).join(" · "); };
+    const un = tab === "need" && res.unresolved.length && !ql ? `<tr><td><span class="pa-tag nf">상품 못 찾음</span></td><td colspan="4"><b>플레이오토 옵션을 상품으로 해석하지 못한 주문 ${res.unresolved.length}건</b><div class="dt">${res.unresolved.slice(0, 20).map(x => `${H(x.opt)} ×${x.q}`).join("<br>")}</div></td></tr>` : "";
+    el.innerHTML = rows.length || un ? `<table class="pa-t"><thead><tr><th style="width:130px">판정</th><th>상품</th><th class="n" style="width:96px">플레이오토 예상</th><th class="n" style="width:84px">ERP 출고</th><th class="n" style="width:70px">차이</th><th style="width:36%">의심되는 이유</th></tr></thead><tbody>${un}${rows.map(l => `<tr><td><span class="pa-tag ${QST[l.status][1]}">${QST[l.status][0]}</span></td><td>${H(l.name)}<small>${H(l.code || l.bar)}</small>${l.diff ? `<small style="font-family:inherit">주문: ${H(srcOf2(l)) || "-"}</small>` : ""}</td><td class="n">${num(l.exp)}</td><td class="n">${num(l.got)}</td><td class="n" style="font-weight:750;color:${l.diff ? (l.diff < 0 ? "#dc2626" : "#c2410c") : "#16a34a"}">${l.diff ? sgn(l.diff) : "0"}</td><td><div class="dt">${l.hints.map(H).join("<br>") || (l.diff ? "-" : "")}</div></td></tr>`).join("")}</tbody></table>` : `<div class="pa-busy">${tab === "need" ? "🎉 확인할 건이 없어요." : "검색 결과가 없어요."}</div>`;
+  }
+  function saveQty() {
+    const wb = XLSX.utils.book_new(), s = res.summary;
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(res.lines.map(l => ({ 판정: QST[l.status][0], 상품명: l.name, 상품코드: l.code, 바코드: l.bar, 플레이오토예상: l.exp, ERP출고: l.got, 차이: l.diff, 의심이유: l.hints.join(" / "), 플레이오토옵션: l.from.map(f => `${f.opt} ×${f.q}`).join(" · ") }))), "상품별비교");
+    if (res.unresolved.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(res.unresolved.map(x => ({ 플레이오토옵션: x.opt, 주문수량: x.q, 출처: x.src }))), "상품못찾음");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["항목", "값"], ["플레이오토 주문 행", s.paRows], ["플레이오토 주문수량", s.paQty], ["플레이오토 예상 출고", s.expQty], ["ERP 출고", s.gotQty], ["상품 수", s.items], ["차이 나는 상품", s.bad], ["제외", res.skipped.map(x => `${x.name} ${x.q}개`).join(", ")], ["파일", res.files.join(" · ")]]), "요약");
+    const d = new Date(res.at), p2 = n => String(n).padStart(2, "0");
+    XLSX.writeFile(wb, `상품별수량비교_${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}.xlsx`);
   }
 
   // ---------- ③ 결과 ----------
