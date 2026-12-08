@@ -186,7 +186,7 @@ async function renderErrs(p) {
         <tr id="ep${i}" hidden><td colspan="2" style="white-space:normal"></td></tr>`;
     }).join("") + `</table>`;
   $("#eopen").onchange = ev => { last.onlyOpen = ev.target.checked; renderErrs(p); };
-  if ($("#rerun")) $("#rerun").onclick = () => $("#go").click();
+  if ($("#rerun")) $("#rerun").onclick = () => $(last && last.mode === "ec" ? "#goec" : "#go").click();
   box.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
     const e = E[+b.dataset.undo], d = done[e]; if (!d) return;
     const { error } = await sb.from("lookup").delete().eq("ns", d.ns).eq("k", d.k || e); if (error) return toast(error.message, true);
@@ -271,7 +271,7 @@ function runView(p) {
         <label class="drop" data-for="in_${i.id}"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span class="fn">선택된 파일 없음</span></label>
         ${i.password ? `<div class="filepw"><input type="password" id="pw_${i.id}" class="pwin" placeholder="🔒 엑셀 비밀번호 (걸려 있으면 입력)" autocomplete="new-password" value="${esc(PW[p.id + "/" + i.id] || "")}"></div>` : ""}`).join('<div style="height:12px"></div>')}</div></div>
       <div class="step"><div class="no">2</div><div><h4>정산 날짜</h4><input type="date" id="date" value="${today}"><div class="hint">이카운트 일자와 파일명에 사용돼요</div></div></div>
-      <div class="step" style="align-items:center"><div class="no">3</div><div style="flex:1"><h4 style="margin:0">변환하기</h4></div><button id="go" class="pri" style="height:40px;padding:0 22px">변환하기</button></div>
+      <div class="step" style="align-items:center"><div class="no">3</div><div style="flex:1"><h4 style="margin:0">변환하기</h4></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="go" class="pri" style="height:40px;padding:0 22px">변환하기 (엑셀)</button><button id="goec" class="pri" style="height:40px;padding:0 22px;background:#059669;border-color:#059669" title="이카운트 웹 자료올리기 화면에 붙여넣을 수 있게 복사해요">변환하기 (이카운트)</button></div></div>
     </div><div id="res">${prev ? prev.html : ""}</div>${p.dashboard ? "" : `<div id="dash"></div>`}</div><div class="runrail"><div id="meta" class="metawrap"></div></div></div>`);
   document.querySelectorAll(".drop").forEach(d => {   // 파일 끌어놓기 + 선택한 파일 이름 표시
     const inp = d.querySelector("input"), fn = d.querySelector(".fn");
@@ -283,11 +283,11 @@ function runView(p) {
   });
   metaPanel(p);
   document.querySelectorAll(".pwin").forEach(el => el.oninput = () => { PW[p.id + "/" + el.id.slice(3)] = el.value; });
-  if (prev) { bindDownload(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
-  $("#go").onclick = async () => {
+  if (prev) { bindDownload(prev); bindCopy(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
+  const conv = async mode => {
     const specs = p.inputs || [{ id: "file", required: true }], date = $("#date").value.replace(/-/g, "");
     if (!date || specs.some(i => i.required && !$("#in_" + i.id).files.length)) return toast("필수 파일과 날짜를 선택하세요.", true);
-    $("#go").disabled = true; toast("변환 중...");
+    $("#go").disabled = $("#goec").disabled = true; toast("변환 중...");
     try {
       const readBook = async (f, pw) => {   // CSV 는 글자 깨짐 방지를 위해 직접 해석(UTF-8 → 안 되면 EUC-KR)
         let buf = await f.arrayBuffer();
@@ -332,17 +332,22 @@ function runView(p) {
       for (const [ci, z] of Object.entries(r.numFmt || {})) r.out.forEach((_, ri) => { const cell = ws[XLSX.utils.encode_cell({ r: ri + 1, c: +ci })]; if (cell && cell.t === "n") cell.z = z; });
       XLSX.utils.book_append_sheet(out, ws, "웹자료올리기");
       const name = p.outputName(date);
-      const html = `<div class="card"><h3 style="margin-top:0" class="ok">변환 완료 · ${r.out.length}행</h3><button id="dl">${esc(name)} 받기</button>
+      const tsv = toTsv(r.out), tsvH = toTsv([r.headers, ...r.out]);
+      const xlHead = '<h3 style="margin-top:0" class="ok">변환 완료 · ' + r.out.length + '행</h3><button id="dl">' + esc(name) + ' 받기</button>';
+      const ecHead = '<h3 style="margin-top:0" class="ok">변환 완료 · ' + r.out.length + '행 <span id="cpst" class="mut" style="font-size:13px;font-weight:500"></span></h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="cpy">📋 다시 복사</button><button id="cpyh" class="sub">머리글 포함해서 복사</button><button id="dl" class="sub">' + esc(name) + ' 받기</button></div><div class="mut" style="margin-top:8px">이카운트 웹 자료올리기 화면에서 Ctrl+V 로 붙여넣으세요. (머리글 제외 · ' + r.headers.length + '열)</div>';
+      const html = `<div class="card">${mode === "ec" ? ecHead : xlHead}
         ${(r.info || []).concat(dashMsg ? [dashMsg] : []).map(n => `<div class="mut" style="margin-top:10px">${esc(n)}</div>`).join("")}${dashDate && p.dashboard ? `<p style="margin:10px 0 0"><a class="btn sm ghost" href="#/${p.id}/dash?focus=${dashDate}">대시보드에서 보기 →</a></p>` : ""}
         ${r.notes.length ? `<h4 class="err">확인 필요</h4>` + r.notes.map(n => `<div>${esc(n)}</div>`).join("") : ""}
         ${(r.warns || []).length ? `<h4 class="err">경고 ${r.warns.length}건</h4><table>` + r.warns.map(w => `<tr><td style="white-space:normal;word-break:break-all">${esc(w.text)}</td><td style="white-space:nowrap;width:1%"><a class="btn sm" href="#/${p.id}/t/${w.ns}?new=${encodeURIComponent(w.key)}">${esc(w.label || "수정")}</a></td></tr>`).join("") + `</table>` : ""}
         <div id="errbox"></div></div>`;
       recordRun(p, date, specs.flatMap(i => [...$("#in_" + i.id).files].map(f => f.name)), r.out.length, r.errors.length);
-      last = { pid: p.id, html, out, name, dashDate, errors: r.errors, done: {}, onlyOpen: false }; $("#res").innerHTML = html; bindDownload(last); renderErrs(p); toast("");
+      last = { pid: p.id, html, out, name, dashDate, errors: r.errors, done: {}, onlyOpen: false }; $("#res").innerHTML = html; last.tsv = tsv; last.tsvH = tsvH; last.mode = mode; bindDownload(last); bindCopy(last); renderErrs(p); toast("");
+      if (mode === "ec") doCopy(tsv);
       if (dashDate) await showDash(p, dashDate); else if ($("#dash")) $("#dash").replaceChildren();
     } catch (e) { toast("변환 실패: " + (e.message || e), true); }
-    $("#go").disabled = false;
+    $("#go").disabled = $("#goec").disabled = false;
   };
+  $("#go").onclick = () => conv("xlsx"); $("#goec").onclick = () => conv("ec");
 }
 // ---------- 작업 기록 + 메모 (프로그램별, ns: <id>/_meta) ----------
 const fmtD = d => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
@@ -408,6 +413,17 @@ async function showDash(p, focus) {   // 저장된 최근 집계를 불러와 �
     } }); }
   catch (e) { host.textContent = "대시보드를 불러오지 못했습니다: " + (e.message || e); }
 }
+function toTsv(rows) { const q = v => { const s = v == null ? "" : String(v); return /[\t\r\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }; return rows.map(r => r.map(q).join("\t")).join("\r\n"); }
+async function doCopy(text) {   // 이카운트 웹 자료올리기에 붙여넣을 표(탭 구분)를 클립보드로 복사
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;top:0;left:0;opacity:0"; document.body.append(ta); ta.select();
+    try { ok = document.execCommand("copy"); } catch (e2) {} ta.remove();
+  }
+  const st = $("#cpst"); if (st) { st.textContent = ok ? "· 클립보드에 복사했어요 ✓" : "· 자동 복사에 실패했어요. [다시 복사] 를 눌러 주세요"; st.style.color = ok ? "" : "#c0392b"; }
+  return ok;
+}
+function bindCopy(l) { const a = $("#cpy"), b = $("#cpyh"); if (a) a.onclick = () => doCopy(l.tsv); if (b) b.onclick = () => doCopy(l.tsvH); }
 function bindDownload(l) { const b = $("#dl"); if (b) b.onclick = () => XLSX.writeFile(l.out, l.name); }
 
 // ---------- 매핑 관리 화면 ----------
