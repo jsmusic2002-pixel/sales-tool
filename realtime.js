@@ -1,6 +1,6 @@
-/* 실시간 동기화: 다른 사람이 변경하면 화면을 자동 갱신(작업 중이면 배너 안내) */
+/* 실시간 동기화(발주 체크 전용): 다른 사람이 변경하면 화면을 자동 갱신(작업 중이면 배너 안내) */
 (function () {
-  const TABLES = ["lookup","ecount_sync_state","order_check_excludes","order_check_holds","order_check_ordered","order_check_settings","stock_alert_ack","stock_alert_log","stock_alert_mutes","stock_alert_rules","stock_alert_settings","stock_alert_users","stock_alerts","stock_sync_state"];
+  const TABLES = ["order_check_excludes","order_check_holds","order_check_ordered","order_check_settings"];   // 발주 체크만 실시간
   let ch = null, timer = null, lastAct = 0, firstEv = 0;
   ["click","keydown","change","paste","drop"].forEach(e => document.addEventListener(e, () => { lastAct = Date.now(); }, true));
 
@@ -39,6 +39,7 @@
       const mine = firstEv - lastAct < 2500 && firstEv - lastAct >= 0;
       firstEv = 0;
       if (mine) return;
+      if (!/^#\/util\/order/.test(location.hash)) { try { if (typeof loadStatus === "function") loadStatus(true); } catch (e) {} return; }   // 다른 화면은 사이드바 배지만 갱신
       if (busy()) banner(true); else refresh();
     }, 1200);
   }
