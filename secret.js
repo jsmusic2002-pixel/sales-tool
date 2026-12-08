@@ -27,7 +27,7 @@
   window.SecretCrypto = { deriveKey, seal, open };
 
   // ---------- 상태 ----------
-  let key = null, recs = [], meta = null, q = "", cat = "", timer = null, clipT = null, shown = new Set();
+  let me = "", key = null, recs = [], meta = null, q = "", cat = "", timer = null, clipT = null, shown = new Set();
   const isHere = () => location.hash.startsWith("#/util/secret");
   function lock(redraw = true) {
     key = null; recs = []; shown = new Set(); clearTimeout(timer);
@@ -51,6 +51,10 @@
     out.sort((a, b) => (a.cat || "").localeCompare(b.cat || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko"));
     recs = out;
   }
+  const hue = c => { let h = 0; for (const ch of (c || "기타")) h = (h * 31 + ch.charCodeAt(0)) % 360; return [215, 160, 28, 275, 340, 190, 95, 45][h % 8]; };
+  const isAdmin = () => me.toLowerCase() === "joon@haveitall.co.kr";
+  const who = e => (e || "").split("@")[0];
+  const fmt = iso => { if (!iso) return ""; const d = new Date(iso), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   async function saveRec(r) {
     const { id, ...body } = r;
@@ -71,6 +75,12 @@
 .sc-t .ac{white-space:nowrap;text-align:right}.sc-tag{font-size:11.5px;background:var(--pri2);color:var(--pri);border-radius:6px;padding:2px 8px;white-space:nowrap}
 .sc-m{background:var(--card);border-radius:16px;padding:22px;width:min(520px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.35)}.sc-m h3{margin:0 0 14px}.sc-m label{margin-bottom:10px}.sc-m input,.sc-m textarea{width:100%}
 .sc-m .ft{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.sc-top .btn{box-shadow:none;border:0;color:#fff}.sc-top .b-add{background:#4f46e5}.sc-top .b-imp{background:#059669}.sc-top .b-pw{background:#d97706}.sc-top .b-lk{background:#475569}
+.sc-b{height:28px;padding:0 10px;font-size:12px;border-radius:8px;box-shadow:none;border:0}.sc-b.cp{background:rgba(14,165,233,.15);color:#0284c7}.sc-b.eye{background:rgba(100,116,139,.16);color:#64748b}.sc-b.ed{background:rgba(99,102,241,.15);color:#6366f1}.sc-b.rm{background:rgba(239,68,68,.14);color:#dc2626}.sc-b.go{background:rgba(20,184,166,.16);color:#0d9488;text-decoration:none}.sc-b:hover{filter:brightness(.95)}
+.sc-t tbody tr td:first-child{box-shadow:inset 3px 0 0 hsl(var(--h) 65% 55%)}.sc-sn{display:flex;gap:8px;align-items:center}.sc-sn b{font-size:13.5px}.sc-tag{background:hsl(var(--h) 70% 50%/.14)!important;color:hsl(var(--h) 65% 45%)!important;margin-top:4px;display:inline-block}
+.sc-chip{--h:var(--hh)}.sc-chip.k{border-color:hsl(var(--hh) 65% 55%/.5);color:hsl(var(--hh) 65% 45%);background:hsl(var(--hh) 70% 50%/.08)}.sc-chip.k.on{background:hsl(var(--hh) 65% 50%);color:#fff;border-color:transparent}
+.sc-who{font-weight:600;color:var(--tx2)}.sc-dt{color:var(--mut);font-size:12px;white-space:nowrap}
+.sc-m .ft .btn{box-shadow:none}.sc-m .ft #e-save{background:#4f46e5}.sc-m .ft #e-cancel{background:rgba(100,116,139,.16);color:var(--tx2);border:0}.sc-m .hnt{font-size:12px;color:#d97706;margin:-2px 0 4px}
 .sc-note{background:#fff7e6;border:1px solid #fde1a8;color:#8a5a00;border-radius:10px;padding:9px 13px;font-size:12.5px;margin-bottom:12px;line-height:1.55}`;
   document.head.append(css);
 
@@ -81,6 +91,7 @@
 
   async function view(shell) {
     shell("util/secret", `<div class="ph"><div><h1>SECRET</h1><div class="sub"><span>사이트별 로그인 정보 보관함</span><span>🔒 암호화되어 저장돼요 · 마스터 암호가 있어야 열려요</span></div></div></div><div id="sc-body"><div class="mut" style="padding:30px">불러오는 중…</div></div>`);
+    try { me = (await sb.auth.getSession()).data.session.user.email || ""; } catch (e) {}
     try { window._scRows = await loadRows(); } catch (e) { document.getElementById("sc-body").innerHTML = `<div class="card sc-lock"><p class="err">불러오지 못했어요: ${H(e.message)}</p></div>`; return; }
     if (key) { try { await decryptAll(window._scRows); } catch (e) { lock(false); } }
     draw();
@@ -88,7 +99,7 @@
 
   function draw() {
     const el = document.getElementById("sc-body"); if (!el) return;
-    if (!meta) return drawSetup(el);
+    if (!meta) return isAdmin() ? drawSetup(el) : (el.innerHTML = `<div class="card sc-lock"><div class="big">🔐</div><h2>준비 중이에요</h2><p>관리자가 마스터 암호를 만들면 사용할 수 있어요.</p></div>`);
     if (!key) return drawUnlock(el);
     drawMain(el);
   }
@@ -139,33 +150,33 @@
 
   function drawMain(el) {
     el.innerHTML = `<div class="sc-top"><input type="search" id="sc-q" placeholder="검색 (사이트·아이디·메모)" value="${H(q)}"><span id="sc-chips"></span><span class="sp" style="flex:1"></span>
-      <button class="btn" id="sc-add">＋ 추가</button><button class="btn ghost" id="sc-imp">📥 엑셀 가져오기</button><button class="btn ghost" id="sc-pw">🔑 암호 변경</button><button class="btn ghost" id="sc-lk">🔒 잠금</button></div>
+      <button class="btn b-add" id="sc-add">＋ 추가</button><button class="btn b-imp" id="sc-imp">📥 엑셀 가져오기</button>${isAdmin() ? `<button class="btn b-pw" id="sc-pw">🔑 마스터 암호 변경</button>` : ""}<button class="btn b-lk" id="sc-lk">🔒 잠금</button></div>
       <div class="card" style="padding:6px 8px"><div class="wrap" id="sc-list"></div></div>
       <input type="file" id="sc-file" accept=".xlsx,.xls" hidden>`;
     document.getElementById("sc-q").oninput = e => { q = e.target.value; list(); };
     document.getElementById("sc-add").onclick = () => editor();
     document.getElementById("sc-lk").onclick = () => lock();
-    document.getElementById("sc-pw").onclick = changePw;
+    const pwb = document.getElementById("sc-pw"); if (pwb) pwb.onclick = changePw;
     document.getElementById("sc-imp").onclick = () => document.getElementById("sc-file").click();
     document.getElementById("sc-file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) importXlsx(f); };
     chips(); list();
   }
   function chips() {
     const c = document.getElementById("sc-chips"); if (!c) return;
-    c.innerHTML = [""].concat(cats()).map(k => `<button class="sc-chip ${cat === k ? "on" : ""}" data-c="${H(k)}">${k ? H(k) : "전체"}</button>`).join(" ");
+    c.innerHTML = [""].concat(cats()).map(k => `<button class="sc-chip ${k ? "k" : ""} ${cat === k ? "on" : ""}" style="--hh:${hue(k)}" data-c="${H(k)}">${k ? H(k) : "전체"}</button>`).join(" ");
     c.querySelectorAll("button").forEach(b => b.onclick = () => { cat = b.dataset.c; chips(); list(); });
   }
   function list() {
     const L = document.getElementById("sc-list"); if (!L) return;
     const rows = recs.filter(match);
     if (!rows.length) { L.innerHTML = `<div class="mut" style="padding:28px;text-align:center">${recs.length ? "검색 결과가 없어요" : "아직 저장된 정보가 없어요. ＋ 추가 또는 엑셀 가져오기로 시작하세요"}</div>`; return; }
-    L.innerHTML = `<table class="sc-t"><thead><tr><th>분류</th><th>사이트</th><th>아이디</th><th>비밀번호</th><th>메모</th><th></th></tr></thead><tbody>${rows.map(r => `<tr data-i="${H(r.id)}">
-      <td><span class="sc-tag">${H(r.cat || "기타")}</span></td>
-      <td>${r.url ? `<a href="${H(/^https?:/i.test(r.url) ? r.url : "https://" + r.url)}" target="_blank" rel="noopener noreferrer">${H(r.name || r.url)}</a>` : H(r.name)}</td>
-      <td><span class="cp"><code>${H(r.user)}</code>${r.user ? `<button class="sm ghost" data-cp="user" title="아이디 복사">복사</button>` : ""}</span></td>
-      <td><span class="cp"><code>${shown.has(r.id) ? H(r.pw) : r.pw ? "••••••••" : ""}</code>${r.pw ? `<button class="sm ghost" data-eye title="보기/숨기기">${shown.has(r.id) ? "숨김" : "보기"}</button><button class="sm ghost" data-cp="pw" title="비밀번호 복사 (20초 뒤 클립보드 삭제)">복사</button>` : ""}</span></td>
-      <td class="mut" style="max-width:260px;white-space:pre-wrap">${H(r.memo)}</td>
-      <td class="ac"><button class="sm ghost" data-ed>수정</button> <button class="sm ghost" data-rm>삭제</button></td></tr>`).join("")}</tbody></table>`;
+    L.innerHTML = `<table class="sc-t"><thead><tr><th>사이트</th><th>아이디</th><th>비번</th><th>수정자</th><th>수정일자</th><th>비고</th><th></th></tr></thead><tbody>${rows.map(r => `<tr data-i="${H(r.id)}" style="--h:${hue(r.cat)}">
+      <td><div class="sc-sn"><b>${H(r.name || r.url)}</b>${r.url ? `<a class="btn sc-b go" href="${H(/^https?:/i.test(r.url) ? r.url : "https://" + r.url)}" target="_blank" rel="noopener noreferrer" title="${H(r.name || "사이트")} 바로가기">바로가기 ↗</a>` : ""}</div><span class="sc-tag">${H(r.cat || "기타")}</span></td>
+      <td><span class="cp"><code>${H(r.user)}</code>${r.user ? `<button class="sc-b cp" data-cp="user" title="아이디 복사">복사</button>` : ""}</span></td>
+      <td><span class="cp"><code>${shown.has(r.id) ? H(r.pw) : r.pw ? "••••••••" : ""}</code>${r.pw ? `<button class="sc-b eye" data-eye title="보기/숨기기">${shown.has(r.id) ? "숨김" : "보기"}</button><button class="sc-b cp" data-cp="pw" title="비밀번호 복사 (20초 뒤 클립보드 삭제)">복사</button>` : ""}</span></td>
+      <td class="sc-who">${H(who(r.pwBy))}</td><td class="sc-dt">${H(fmt(r.pwAt))}</td>
+      <td class="mut" style="max-width:240px;white-space:pre-wrap">${H(r.memo)}</td>
+      <td class="ac"><button class="sc-b ed" data-ed>수정</button> <button class="sc-b rm" data-rm>삭제</button></td></tr>`).join("")}</tbody></table>`;
     L.querySelectorAll("tr[data-i]").forEach(tr => {
       const r = recs.find(x => x.id === tr.dataset.i);
       tr.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => copy(r[b.dataset.cp], b.dataset.cp === "pw"));
@@ -193,7 +204,7 @@
       <label>사이트 이름<input id="e-name" value="${H(o.name)}"></label><label>주소(URL)<input id="e-url" value="${H(o.url)}" placeholder="https://"></label>
       <label>아이디<input id="e-user" value="${H(o.user)}" autocomplete="off"></label><label>비밀번호<input id="e-pw" value="${H(o.pw)}" autocomplete="off"></label>
       <label>메모<textarea id="e-memo" rows="3">${H(o.memo)}</textarea></label>
-      <div class="ft"><button class="btn ghost" id="e-cancel">취소</button><button class="btn" id="e-save">저장</button></div></div>`;
+      <div class="hnt">🔑 비밀번호를 바꾸면 수정자·수정일이 자동 기록돼요</div><div class="ft"><button class="btn" id="e-cancel">취소</button><button class="btn" id="e-save">저장</button></div></div>`;
     document.body.append(ov);
     const g = i => ov.querySelector("#" + i).value.trim();
     ov.querySelector("#e-cancel").onclick = () => ov.remove();
@@ -201,6 +212,7 @@
     ov.querySelector("#e-save").onclick = async () => {
       const n = { id: o.id, cat: g("e-cat"), name: g("e-name"), url: g("e-url"), user: g("e-user"), pw: ov.querySelector("#e-pw").value, memo: ov.querySelector("#e-memo").value.trim() };
       if (!n.name && !n.url) return toast("사이트 이름이나 주소를 입력해 주세요", true);
+      const pwc = !r || n.pw !== o.pw; n.pwBy = pwc ? me : o.pwBy; n.pwAt = pwc ? new Date().toISOString() : o.pwAt;
       try { await saveRec(n); } catch (e) { return toast(e.message, true); }
       recs = recs.filter(x => x.id !== n.id).concat(n);
       recs.sort((a, b) => (a.cat || "").localeCompare(b.cat || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko"));
@@ -208,6 +220,7 @@
     };
   }
   async function changePw() {
+    if (!isAdmin()) return toast("마스터 암호는 관리자만 변경할 수 있어요", true);
     const cur = prompt("현재 마스터 암호"); if (!cur) return;
     try { const k = await deriveKey(cur, unb64(meta[0])); if (await open(k, meta[1]) !== "ok") throw 0; } catch (e) { return toast("현재 암호가 맞지 않아요", true); }
     const n1 = prompt("새 마스터 암호 (10자 이상)"); if (!n1) return;
@@ -244,7 +257,7 @@
         for (const r of rows.slice(1)) {
           const g = f => f in map ? String(r[map[f]] ?? "").trim() : "";
           const extra = head.map((h, i) => used.has(i) || !String(r[i] ?? "").trim() ? "" : `${h || "열" + (i + 1)}: ${String(r[i]).trim()}`).filter(Boolean);
-          const o = { id: newId(), cat: g("cat") || sn, name: g("name"), url: g("url"), user: g("user"), pw: g("pw"), memo: [g("memo")].concat(extra).filter(Boolean).join("\n") };
+          const o = { id: newId(), cat: g("cat") || sn, name: g("name"), url: g("url"), user: g("user"), pw: g("pw"), pwBy: me, pwAt: new Date().toISOString(), memo: [g("memo")].concat(extra).filter(Boolean).join("\n") };
           if (o.name || o.url || o.user || o.pw) add.push(o);
         }
       }
