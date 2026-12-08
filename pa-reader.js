@@ -377,7 +377,7 @@
 
   // ---------- ① 업로드 ----------
   async function paintUpload(busy) {
-    document.getElementById("pa-sub").innerHTML = `<span>플레이오토 주문과 DADA-ERP 파일을 맞춰 보고, 어긋난 출고 수량·품목·주소를 찾아줍니다</span><span>🔒 파일은 이 브라우저에서만 처리돼요</span>`;
+    document.getElementById("pa-sub").innerHTML = `<span>${erFile && erFile.kind === "order" ? "플레이오토 주문과 DADA-ERP 출고등록을 맞춰 보고, 어긋난 출고 수량·품목·주소를 찾아줍니다" : "플레이오토 주문과 DADA-ERP 통합내역보기를 상품별로 비교해, 출고 수량이 의심스러운 상품을 찾아줍니다"}</span><span>🔒 파일은 이 브라우저에서만 처리돼요</span>`;
     document.getElementById("pa-act").innerHTML = "";
     const f = (list, rm) => list.map((x, i) => `<span class="pa-f"><i>✓</i>${H(x.name)} <small>${num(x.n)}행</small><button data-rm="${rm}:${i}" title="빼기">✕</button></span>`).join("");
     root().innerHTML = `<div class="pa-up"><div>
@@ -388,14 +388,16 @@
         <div class="pa-step"><div class="pa-no">2</div><div style="flex:1"><h4>DADA-ERP 파일 <small>· 통합내역보기(상품별 수량) 또는 출고등록(주문별)</small></h4>
           <label class="pa-drop" data-drop="er"><input type="file" id="pa-in-er" accept=".xls,.xlsx"><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span>.xlsx · 통합내역보기_날짜시간.xlsx / 출고등록_날짜시간.xlsx (자동으로 구분해요)</span></label>
           <div class="pa-files">${erFile ? f([erFile], "er") : ""}</div></div></div>
-        <div class="pa-step" style="align-items:center"><div class="pa-no">3</div><div style="flex:1"><h4 style="margin:0">판독하기</h4><div class="hint" style="margin-top:2px">${erFile && erFile.kind === "qty" ? "상품별 출고 수량을 비교해요 (옵션 해석은 사이트에 저장된 품목 DB를 써요)" : "품목코드·특별매칭 DB는 사이트에 저장된 [DB]품목매칭 · [DB]특별매칭을 그대로 사용해요"}</div></div>
+        <div class="pa-step" style="align-items:center"><div class="pa-no">3</div><div style="flex:1"><h4 style="margin:0">판독하기</h4><div class="hint" style="margin-top:2px">${!erFile || erFile.kind === "qty" ? "상품별 출고 수량을 비교해요 (옵션 해석은 사이트에 저장된 품목 DB를 써요)" : "품목코드·특별매칭 DB는 사이트에 저장된 [DB]품목매칭 · [DB]특별매칭을 그대로 사용해요"}</div></div>
           <button class="btn" id="pa-go" style="height:40px;padding:0 22px" ${paFiles.length && erFile && !busy ? "" : "disabled"}>${busy ? "판독 중…" : "판독하기"}</button></div>
       </div><div id="pa-err"></div></div>
       <div style="display:grid;gap:16px">
-        <div class="card" style="margin:0"><h3 style="margin:0 0 12px;font-size:15px">🔎 이런 것들을 확인해요</h3><div class="pa-chk">${erFile && erFile.kind === "qty" ? `
-          <div><i>1</i><span><b>상품별 출고 수량</b> 플레이오토 주문(세트 풀어서)과 ERP 출고 수량이 같은지</span></div>
-          <div><i>2</i><span><b>의심 가는 차이</b> 부족·초과 수량과 이유(1+1 누락, 색상 바뀜, 출고 누락 등)</span></div>
-          <div><i>3</i><span><b>자동 제외</b> 전단지·쇼핑백·사은품은 비교에서 빼요</span></div>` : `
+        <div class="card" style="margin:0"><h3 style="margin:0 0 12px;font-size:15px">🔎 이런 것들을 확인해요</h3><div class="pa-chk">${!erFile || erFile.kind === "qty" ? `
+          <div><i>1</i><span><b>상품별 출고 수량</b> 플레이오토 주문(세트·1+1을 풀어서)과 ERP 출고 수량이 같은지</span></div>
+          <div><i>2</i><span><b>수량 부족·초과</b> ERP가 모자라거나 넘치는 상품과 차이 수량</span></div>
+          <div><i>3</i><span><b>의심되는 이유</b> 1+1 한 개만 등록, 주문 1건분 누락, 색상 뒤바뀜, 출고 누락</span></div>
+          <div><i>4</i><span><b>ERP에만 있는 상품</b> 플레이오토 주문에 없는데 출고된 상품</span></div>
+          <div><i>5</i><span><b>자동 제외</b> 전단지·쇼핑백·사은품은 비교에서 빼요</span></div>` : `
           <div><i>1</i><span><b>출고 누락</b> 플레이오토에는 있는데 ERP에 등록 안 된 주문</span></div>
           <div><i>2</i><span><b>수량·세트 오류</b> 1+1, 세트, 묶음의 출고 수량이 맞는지</span></div>
           <div><i>3</i><span><b>품목·색상 오류</b> 주문한 옵션과 다른 상품이 나가는지</span></div>
