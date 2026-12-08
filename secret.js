@@ -27,7 +27,9 @@
   window.SecretCrypto = { deriveKey, seal, open };
 
   // ---------- 상태 ----------
-  let me = "", key = null, recs = [], meta = null, q = "", cat = "", timer = null, clipT = null, shown = new Set();
+  let me = "", key = null, recs = [], meta = null, q = "", cat = "", timer = null, clipT = null, shown = new Set(), sk = "ord", sd = 1, flat = false;
+  try { flat = localStorage.getItem("sc-flat") === "1"; } catch (e) {}
+  const SORTS = [["ord", 1, "엑셀 순서"], ["name", 1, "사이트 가나다순"], ["dt", -1, "수정일 최신순"], ["dt", 1, "수정일 오래된순"], ["by", 1, "수정자순"]];
   const isHere = () => location.hash.startsWith("#/util/secret");
   function lock(redraw = true) {
     key = null; recs = []; shown = new Set(); clearTimeout(timer);
@@ -48,13 +50,15 @@
   async function decryptAll(rows) {
     const out = [];
     for (const r of rows) { try { out.push({ id: r.k, ...(await open(key, r.v[0])) }); } catch (e) {} }
-    out.sort((a, b) => (a.cat || "").localeCompare(b.cat || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko"));
-    recs = out;
+    recs = out; sortRecs();
   }
   const hue = c => { let h = 0; for (const ch of (c || "기타")) h = (h * 31 + ch.charCodeAt(0)) % 360; return [215, 160, 28, 275, 340, 190, 95, 45][h % 8]; };
   const isAdmin = () => me.toLowerCase() === "joon@haveitall.co.kr";
-  const who = e => (e || "").split("@")[0];
-  const fmt = iso => { if (!iso) return ""; const d = new Date(iso), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const NAMES = { joon: "이준의", jeong: "정아람", "531good": "오상일", psb: "박수빈" };
+  const who = e => { e = e || ""; if (!e.includes("@")) return e; const p = e.split("@")[0]; return NAMES[p] || p; };
+  const sortRecs = () => recs.sort((a, b) => (a.ord || 1e9) - (b.ord || 1e9) || (a.cat || "").localeCompare(b.cat || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko"));
+  const href = u => /^https?:/i.test(u) ? u : "https://" + u;
+  const fmt = iso => { if (!iso) return ""; if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso; const d = new Date(iso), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   async function saveRec(r) {
     const { id, ...body } = r;
@@ -79,6 +83,9 @@
 .sc-b{height:28px;padding:0 10px;font-size:12px;border-radius:8px;box-shadow:none;border:0}.sc-b.cp{background:rgba(14,165,233,.15);color:#0284c7}.sc-b.eye{background:rgba(100,116,139,.16);color:#64748b}.sc-b.ed{background:rgba(99,102,241,.15);color:#6366f1}.sc-b.rm{background:rgba(239,68,68,.14);color:#dc2626}.sc-b.go{background:rgba(20,184,166,.16);color:#0d9488;text-decoration:none}.sc-b:hover{filter:brightness(.95)}
 .sc-t tbody tr td:first-child{box-shadow:inset 3px 0 0 hsl(var(--h) 65% 55%)}.sc-sn{display:flex;gap:8px;align-items:center}.sc-sn b{font-size:13.5px}.sc-tag{background:hsl(var(--h) 70% 50%/.14)!important;color:hsl(var(--h) 65% 45%)!important;margin-top:4px;display:inline-block}
 .sc-chip{--h:var(--hh)}.sc-chip.k{border-color:hsl(var(--hh) 65% 55%/.5);color:hsl(var(--hh) 65% 45%);background:hsl(var(--hh) 70% 50%/.08)}.sc-chip.k.on{background:hsl(var(--hh) 65% 50%);color:#fff;border-color:transparent}
+.sc-vw{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--mut)}.sc-vw .sc-chip{height:30px}.sc-top select{height:36px}
+.sc-t th[data-k]{cursor:pointer;user-select:none}.sc-t th[data-k]:hover{color:var(--pri)}.sc-t th .ar{font-size:10px;margin-left:4px;opacity:.35}.sc-t th.on .ar{opacity:1;color:var(--pri)}
+.sc-t tbody tr.gs td{border-top:1px solid var(--line)}.sc-cnt{font-size:11px;font-weight:700;background:var(--pri2);color:var(--pri);border-radius:6px;padding:1px 7px}.sc-t td.sc-site{background:var(--card);min-width:230px}
 .sc-who{font-weight:600;color:var(--tx2)}.sc-dt{color:var(--mut);font-size:12px;white-space:nowrap}
 .sc-m .ft .btn{box-shadow:none}.sc-m .ft #e-save{background:#4f46e5}.sc-m .ft #e-cancel{background:rgba(100,116,139,.16);color:var(--tx2);border:0}.sc-m .hnt{font-size:12px;color:#d97706;margin:-2px 0 4px}
 .sc-note{background:#fff7e6;border:1px solid #fde1a8;color:#8a5a00;border-radius:10px;padding:9px 13px;font-size:12.5px;margin-bottom:12px;line-height:1.55}`;
@@ -137,7 +144,7 @@
       try {
         const k = await deriveKey(p, unb64(meta[0]));
         if (await open(k, meta[1]) !== "ok") throw 0;
-        key = k; await decryptAll(window._scRows || []); touch(); draw();
+        key = k; window._scRows = await loadRows(); await decryptAll(window._scRows); touch(); draw();
       } catch (e) { m.className = "sc-msg err"; m.textContent = "마스터 암호가 맞지 않아요"; document.getElementById("sc-p").select(); }
     };
     document.getElementById("sc-ok").onclick = go;
@@ -145,19 +152,23 @@
     document.getElementById("sc-p").focus();
   }
 
-  const cats = () => [...new Set(recs.map(r => r.cat || "기타"))];
-  const match = r => (!cat || (r.cat || "기타") === cat) && (!q || [r.cat, r.name, r.url, r.user, r.memo].some(v => (v || "").toLowerCase().includes(q.toLowerCase())));
+  const cats = () => { const m = new Map(); recs.forEach(r => { const k = r.cat || "기타"; m.set(k, Math.min(m.has(k) ? m.get(k) : 1e9, r.ord || 1e9)); }); return [...m].sort((a, b) => a[1] - b[1]).map(x => x[0]); };
+  const match = r => (!cat || (r.cat || "기타") === cat) && (!q || [r.cat, r.name, r.user, r.memo, who(r.pwBy)].some(v => (v || "").toLowerCase().includes(q.toLowerCase())));
 
   function drawMain(el) {
     el.innerHTML = `<div class="sc-top"><input type="search" id="sc-q" placeholder="검색 (사이트·아이디·메모)" value="${H(q)}"><span id="sc-chips"></span><span class="sp" style="flex:1"></span>
-      <button class="btn b-add" id="sc-add">＋ 추가</button><button class="btn b-imp" id="sc-imp">📥 엑셀 가져오기</button>${isAdmin() ? `<button class="btn b-pw" id="sc-pw">🔑 마스터 암호 변경</button>` : ""}<button class="btn b-lk" id="sc-lk">🔒 잠금</button></div>
+      <select id="sc-sort" title="정렬">${SORTS.map((x, i) => `<option value="${i}">정렬: ${x[2]}</option>`).join("")}<option value="x" hidden>정렬: 열 제목 기준</option></select>
+      <span class="sc-vw">계정 표시 <button class="sc-chip ${flat ? "" : "on"}" style="--hh:230" data-vw="0" title="같은 사이트의 계정을 한 칸으로 묶어서 보여줘요">묶어서</button><button class="sc-chip ${flat ? "on" : ""}" style="--hh:230" data-vw="1" title="계정마다 한 줄씩 사이트명을 보여줘요">한 줄씩</button></span>
+      <button class="btn b-add" id="sc-add">＋ 추가</button>${isAdmin() ? `<button class="btn b-imp" id="sc-imp">📥 엑셀 가져오기</button>` : ""}${isAdmin() ? `<button class="btn b-pw" id="sc-pw">🔑 마스터 암호 변경</button>` : ""}<button class="btn b-lk" id="sc-lk">🔒 잠금</button></div>
       <div class="card" style="padding:6px 8px"><div class="wrap" id="sc-list"></div></div>
       <input type="file" id="sc-file" accept=".xlsx,.xls" hidden>`;
     document.getElementById("sc-q").oninput = e => { q = e.target.value; list(); };
+    document.getElementById("sc-sort").onchange = e => { const x = SORTS[+e.target.value]; if (x) { sk = x[0]; sd = x[1]; list(); } };
+    el.querySelectorAll("[data-vw]").forEach(b => b.onclick = () => { flat = b.dataset.vw === "1"; try { localStorage.setItem("sc-flat", flat ? "1" : "0"); } catch (e) {} el.querySelectorAll("[data-vw]").forEach(x => x.classList.toggle("on", x === b)); list(); });
     document.getElementById("sc-add").onclick = () => editor();
     document.getElementById("sc-lk").onclick = () => lock();
     const pwb = document.getElementById("sc-pw"); if (pwb) pwb.onclick = changePw;
-    document.getElementById("sc-imp").onclick = () => document.getElementById("sc-file").click();
+    const imb = document.getElementById("sc-imp"); if (imb) imb.onclick = () => document.getElementById("sc-file").click();
     document.getElementById("sc-file").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) importXlsx(f); };
     chips(); list();
   }
@@ -166,17 +177,46 @@
     c.innerHTML = [""].concat(cats()).map(k => `<button class="sc-chip ${k ? "k" : ""} ${cat === k ? "on" : ""}" style="--hh:${hue(k)}" data-c="${H(k)}">${k ? H(k) : "전체"}</button>`).join(" ");
     c.querySelectorAll("button").forEach(b => b.onclick = () => { cat = b.dataset.c; chips(); list(); });
   }
+  function groups(rows) {
+    let gs;
+    if (flat) gs = rows.map(r => [r]);
+    else { const m = new Map(); rows.forEach(r => { const k = (r.cat || "기타") + "\u0000" + (r.name || ""); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); gs = [...m.values()]; }
+    gs.forEach(g => g.sort((a, b) => (a.ord || 0) - (b.ord || 0)));
+    const mo = g => Math.min(...g.map(r => r.ord || 1e9));
+    const val = g => {
+      if (sk === "ord") return mo(g);
+      if (sk === "name") return g[0].name || "";
+      if (sk === "user") return g[0].user || "";
+      if (sk === "by") return who(g[0].pwBy);
+      const ds = g.map(r => fmt(r.pwAt)).filter(Boolean).sort(); return ds.length ? (sd > 0 ? ds[0] : ds[ds.length - 1]) : "";
+    };
+    gs.sort((a, b) => {
+      const x = val(a), y = val(b), ex = x === "", ey = y === "";
+      if (ex !== ey) return ex ? 1 : -1;
+      const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y), "ko");
+      return c * sd || mo(a) - mo(b);
+    });
+    return gs;
+  }
   function list() {
     const L = document.getElementById("sc-list"); if (!L) return;
     const rows = recs.filter(match);
+    const sel = document.getElementById("sc-sort"); if (sel) { const k = SORTS.findIndex(x => x[0] === sk && x[1] === sd); sel.value = k < 0 ? "x" : String(k); }
     if (!rows.length) { L.innerHTML = `<div class="mut" style="padding:28px;text-align:center">${recs.length ? "검색 결과가 없어요" : "아직 저장된 정보가 없어요. ＋ 추가 또는 엑셀 가져오기로 시작하세요"}</div>`; return; }
-    L.innerHTML = `<table class="sc-t"><thead><tr><th>사이트</th><th>아이디</th><th>비번</th><th>수정자</th><th>수정일자</th><th>비고</th><th></th></tr></thead><tbody>${rows.map(r => `<tr data-i="${H(r.id)}" style="--h:${hue(r.cat)}">
-      <td><div class="sc-sn"><b>${H(r.name || r.url)}</b>${r.url ? `<a class="btn sc-b go" href="${H(/^https?:/i.test(r.url) ? r.url : "https://" + r.url)}" target="_blank" rel="noopener noreferrer" title="${H(r.name || "사이트")} 바로가기">바로가기 ↗</a>` : ""}</div><span class="sc-tag">${H(r.cat || "기타")}</span></td>
-      <td><span class="cp"><code>${H(r.user)}</code>${r.user ? `<button class="sc-b cp" data-cp="user" title="아이디 복사">복사</button>` : ""}</span></td>
+    const th = (k, l) => `<th data-k="${k}" class="${sk === k ? "on" : ""}">${l}<span class="ar">${sk === k ? (sd > 0 ? "▲" : "▼") : "⇅"}</span></th>`;
+    const gl = (u, t) => `<a class="btn sc-b go" href="${H(href(u))}" target="_blank" rel="noopener noreferrer" title="${H(t || "사이트")} 바로가기">바로가기 ↗</a>`;
+    const body = groups(rows).map(g => g.map((r, i) => {
+      const grouped = !flat && g.length > 1, su = g.find(x => x.url)?.url || "";
+      const site = i === 0 || flat ? `<td class="sc-site" style="--h:${hue(r.cat)}"${grouped ? ` rowspan="${g.length}"` : ""}><div class="sc-sn"><b>${H(r.name || r.url)}</b>${grouped ? `<span class="sc-cnt">계정 ${g.length}개</span>` : ""}${(grouped ? su : r.url) ? gl(grouped ? su : r.url, r.name) : ""}</div><span class="sc-tag">${H(r.cat || "기타")}</span></td>` : "";
+      return `<tr data-i="${H(r.id)}" class="${i === 0 ? "gs" : ""}" style="--h:${hue(r.cat)}">${site}
+      <td><span class="cp"><code>${H(r.user)}</code>${r.user ? `<button class="sc-b cp" data-cp="user" title="아이디 복사">복사</button>` : ""}${grouped && r.url && r.url !== su ? gl(r.url, r.name) : ""}</span></td>
       <td><span class="cp"><code>${shown.has(r.id) ? H(r.pw) : r.pw ? "••••••••" : ""}</code>${r.pw ? `<button class="sc-b eye" data-eye title="보기/숨기기">${shown.has(r.id) ? "숨김" : "보기"}</button><button class="sc-b cp" data-cp="pw" title="비밀번호 복사 (20초 뒤 클립보드 삭제)">복사</button>` : ""}</span></td>
       <td class="sc-who">${H(who(r.pwBy))}</td><td class="sc-dt">${H(fmt(r.pwAt))}</td>
       <td class="mut" style="max-width:240px;white-space:pre-wrap">${H(r.memo)}</td>
-      <td class="ac"><button class="sc-b ed" data-ed>수정</button> <button class="sc-b rm" data-rm>삭제</button></td></tr>`).join("")}</tbody></table>`;
+      <td class="ac"><button class="sc-b ed" data-ed>수정</button> <button class="sc-b rm" data-rm>삭제</button></td></tr>`;
+    }).join("")).join("");
+    L.innerHTML = `<table class="sc-t"><thead><tr>${th("name", "사이트")}${th("user", "아이디")}<th>비번</th>${th("by", "수정자")}${th("dt", "수정일자")}<th>비고</th><th></th></tr></thead><tbody>${body}</tbody></table>`;
+    L.querySelectorAll("th[data-k]").forEach(t => t.onclick = () => { const k = t.dataset.k; if (sk === k) sd = -sd; else { sk = k; sd = 1; } list(); });
     L.querySelectorAll("tr[data-i]").forEach(tr => {
       const r = recs.find(x => x.id === tr.dataset.i);
       tr.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => copy(r[b.dataset.cp], b.dataset.cp === "pw"));
@@ -210,12 +250,11 @@
     ov.querySelector("#e-cancel").onclick = () => ov.remove();
     ov.querySelector("#e-name").focus();
     ov.querySelector("#e-save").onclick = async () => {
-      const n = { id: o.id, cat: g("e-cat"), name: g("e-name"), url: g("e-url"), user: g("e-user"), pw: ov.querySelector("#e-pw").value, memo: ov.querySelector("#e-memo").value.trim() };
+      const n = { id: o.id, cat: g("e-cat"), name: g("e-name"), url: g("e-url"), user: g("e-user"), pw: ov.querySelector("#e-pw").value.replace(/\s+/g, ""), memo: ov.querySelector("#e-memo").value.trim(), ord: r ? r.ord : Math.max(0, ...recs.map(x => x.ord || 0)) + 1 };
       if (!n.name && !n.url) return toast("사이트 이름이나 주소를 입력해 주세요", true);
-      const pwc = !r || n.pw !== o.pw; n.pwBy = pwc ? me : o.pwBy; n.pwAt = pwc ? new Date().toISOString() : o.pwAt;
+      const pwc = !r || n.pw !== o.pw; n.pwBy = pwc ? who(me) : o.pwBy; n.pwAt = pwc ? new Date().toISOString() : o.pwAt;
       try { await saveRec(n); } catch (e) { return toast(e.message, true); }
-      recs = recs.filter(x => x.id !== n.id).concat(n);
-      recs.sort((a, b) => (a.cat || "").localeCompare(b.cat || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko"));
+      recs = recs.filter(x => x.id !== n.id).concat(n); sortRecs();
       ov.remove(); chips(); list(); toast("저장했어요");
     };
   }
@@ -238,36 +277,57 @@
   }
 
   // ---------- 엑셀 가져오기 ----------
-  const GUESS = [["cat", /분류|구분|카테고리|종류/], ["url", /url|주소|링크|홈페이지/i], ["name", /사이트|업체|이름|서비스|몰|명칭|제목/], ["user", /아이디|id|계정|로그인|user/i], ["pw", /비밀번호|비번|패스워드|pw|pass/i], ["memo", /메모|비고|참고|설명/]];
+  const GUESS = [["cat", /분류|구분|카테고리|종류/], ["by", /수정자|작성자/], ["dt", /수정일|일자/], ["url", /url|주소|링크|홈페이지|바로가기/i], ["name", /사이트|업체|이름|서비스|명칭|제목/], ["user", /아이디|id|계정|로그인|user/i], ["pw", /비밀번호|비번|패스워드|pw|pass/i], ["memo", /메모|비고|참고|설명/]];
+  const T = v => String(v ?? "").trim();
+  const toDate = v => {
+    if (typeof v === "number" && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+    const m = String(v ?? "").match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+    return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : "";
+  };
+  const isUrl = t => /^(https?:\/\/|www\.)\S+$/i.test(t) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t);
   async function importXlsx(file) {
     try {
+      if (!isAdmin()) return toast("엑셀 가져오기는 관리자만 할 수 있어요", true);
       let buf = await file.arrayBuffer();
       if (window.OfficeCrypto && OfficeCrypto.isEncrypted(buf)) {
         const pw = prompt("엑셀 파일 비밀번호를 입력해 주세요 (저장되지 않아요)"); if (pw == null) return;
         buf = await OfficeCrypto.decrypt(buf, pw);
       }
       const wb = XLSX.read(new Uint8Array(buf), { type: "array" });
-      const add = [];
+      const add = []; let ord = 0, merged = 0;
       for (const sn of wb.SheetNames) {
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: "" }).filter(r => r.some(c => String(c).trim()));
+        const ws = wb.Sheets[sn]; if (!ws["!ref"]) continue;
+        const r0 = XLSX.utils.decode_range(ws["!ref"]).s.r, merges = ws["!merges"] || [];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
         if (rows.length < 2) continue;
-        const head = rows[0].map(h => String(h).trim()), map = {};
+        const head = rows[0].map(h => T(h)), map = {};
         head.forEach((h, i) => { for (const [f, re] of GUESS) if (!(f in map) && re.test(h)) { map[f] = i; break; } });
         const used = new Set(Object.values(map));
-        for (const r of rows.slice(1)) {
-          const g = f => f in map ? String(r[map[f]] ?? "").trim() : "";
-          const extra = head.map((h, i) => used.has(i) || !String(r[i] ?? "").trim() ? "" : `${h || "열" + (i + 1)}: ${String(r[i]).trim()}`).filter(Boolean);
-          const o = { id: newId(), cat: g("cat") || sn, name: g("name"), url: g("url"), user: g("user"), pw: g("pw"), pwBy: me, pwAt: new Date().toISOString(), memo: [g("memo")].concat(extra).filter(Boolean).join("\n") };
+        const inM = (r, c) => merges.find(m => r >= m.s.r && r <= m.e.r && c >= m.s.c && c <= m.e.c);
+        for (let i = 1; i < rows.length; i++) {
+          const row = rows[i]; if (!row.some(c => T(c))) continue;
+          const r = r0 + i, raw = f => f in map ? row[map[f]] : "";
+          const fill = f => { if (!(f in map)) return { v: "", first: true }; const m = inM(r, map[f]); return m ? { v: (rows[m.s.r - r0] || [])[m.s.c], first: r === m.s.r } : { v: row[map[f]], first: true }; };
+          const nm = fill("name"), lines = T(nm.v).split(/\r?\n/);
+          const name = T(lines[0]), extra = nm.first ? T(lines.slice(1).join(" ")) : "";
+          let user = T(raw("user")), pw = T(raw("pw")).replace(/\s+/g, ""), memo = T(raw("memo"));
+          const bd = "user" in map && merges.find(m => m.s.r === r && m.e.r === r && m.s.c === map.user && m.e.c - m.s.c >= 2);
+          if (bd) { memo = [user, memo].filter(Boolean).join(" / "); user = ""; pw = ""; merged++; }
+          const ul = T(fill("url").v).split(/\r?\n/).map(T).filter(Boolean)[0] || "", tok = ul.split(/\s+/)[0];
+          let url = ""; if (ul) { if (isUrl(tok) && ul === tok) url = tok; else if (isUrl(tok)) url = tok; else memo = [memo, ul].filter(Boolean).join(" / "); }
+          const rest = head.map((h, k) => used.has(k) || !T(row[k]) ? "" : `${h || "열" + (k + 1)}: ${T(row[k])}`).filter(Boolean);
+          const o = { id: newId(), cat: ("cat" in map ? T(raw("cat")) : "") || sn, name, url, user, pw, pwBy: T(raw("by")), pwAt: toDate(raw("dt")), memo: [extra, memo].concat(rest).filter(Boolean).join(" / "), ord: ++ord };
           if (o.name || o.url || o.user || o.pw) add.push(o);
         }
       }
       if (!add.length) return toast("가져올 행을 찾지 못했어요", true);
-      if (!confirm(`${add.length}개 항목을 암호화해서 가져올까요?\n(기존 항목은 그대로 두고 추가만 해요)`)) return;
-      const rows = []; for (const r of add) { const { id, ...b } = r; rows.push({ ns: NS, k: id, v: [await seal(key, b)] }); }
-      const { error } = await sb.from("lookup").upsert(rows);
-      if (error) throw error;
-      recs = recs.concat(add); recs.sort((a, b) => (a.cat || "").localeCompare(b.cat || "", "ko") || (a.name || "").localeCompare(b.name || "", "ko"));
-      chips(); list(); toast(`${add.length}개를 가져왔어요. 원본 엑셀 파일은 안전한 곳에 보관하거나 삭제하세요`);
+      if (!confirm(`${add.length}개 항목을 가져옵니다.\n\n⚠ 기존 항목 ${recs.length}개는 모두 삭제되고 이 파일 내용으로 바뀝니다. (마스터 암호는 그대로 유지)\n계속할까요?`)) return;
+      toast("암호화하는 중… 창을 닫지 마세요");
+      const out = []; for (const r of add) { const { id, ...b } = r; out.push({ ns: NS, k: id, v: [await seal(key, b)] }); }
+      const del = await sb.from("lookup").delete().eq("ns", NS).neq("k", "_meta"); if (del.error) throw del.error;
+      for (let p = 0; p < out.length; p += 100) { const { error } = await sb.from("lookup").upsert(out.slice(p, p + 100)); if (error) throw error; }
+      recs = add; sortRecs(); shown = new Set(); cat = ""; q = "";
+      draw(); toast(`${add.length}개를 가져왔어요. 원본 엑셀 파일은 안전한 곳에 보관하거나 삭제하세요`);
     } catch (e) { toast(e.message || "가져오지 못했어요", true); }
   }
 })();
