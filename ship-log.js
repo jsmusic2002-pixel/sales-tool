@@ -33,8 +33,8 @@
 .sl-mnav{display:inline-flex;align-items:center;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px}
 .sl-mnav b{min-width:112px;text-align:center;font-size:15px}.sl-mnav button{border:0;background:none;width:30px;height:30px;min-height:0;padding:0;border-radius:8px;cursor:pointer;font-size:14px;color:var(--tx2);box-shadow:none}.sl-mnav button:hover{background:var(--pri2)}
 .sl-rg{font-size:12.5px;color:var(--mut)}.sl-sp{flex:1}
-.sl-tiles{display:grid;gap:12px;margin-bottom:14px}.sl-tiles.t3{grid-template-columns:repeat(3,minmax(0,1fr))}.sl-tiles.t2{grid-template-columns:repeat(2,minmax(0,1fr))}
-@media(max-width:760px){.sl-tiles.t3,.sl-tiles.t2{grid-template-columns:minmax(0,1fr)}}
+.sl-tiles{display:grid;gap:12px;margin-bottom:14px}.sl-tiles.t3{grid-template-columns:repeat(3,minmax(0,1fr))}.sl-tiles.t4{grid-template-columns:repeat(4,minmax(0,1fr))}.sl-tiles.t2{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:760px){.sl-tiles.t4,.sl-tiles.t3,.sl-tiles.t2{grid-template-columns:minmax(0,1fr)}}
 .sl-tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;box-shadow:var(--sh)}.sl-tile .l{font-size:12.5px;color:var(--mut)}.sl-tile .v{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums}.sl-tile .s{font-size:12px;color:var(--mut);min-height:18px}
 .sl-guide{background:#fffaf1;border:1px solid #f5d9a8;border-radius:var(--r);padding:14px 18px;margin-bottom:14px;color:#5b4a2a}.sl-guide h4{margin:0 0 6px;font-size:14px;color:#9a5b06}.sl-guide ul{margin:0;padding-left:18px;font-size:13.5px}.sl-guide li{margin:2px 0}
 @media(prefers-color-scheme:dark){.sl-guide{background:#2a2113;border-color:#5a431a;color:#e6d3a8}.sl-guide h4{color:#f0b95a}}
@@ -52,6 +52,8 @@
 .sl-paste{border:2px dashed #c7d2fe;border-radius:12px;background:var(--pri2);padding:12px;text-align:center;color:var(--mut);font-size:13px;margin-top:5px;outline:none;font-weight:400}.sl-paste:focus,.sl-paste.hot{border-color:var(--pri);color:var(--pri)}
 .sl-pi{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.sl-pi div{position:relative}.sl-pi img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
 .sl-pi button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;min-height:0;border-radius:50%;border:0;background:#111827;color:#fff;cursor:pointer;font-size:12px;padding:0}
+.sl-qk{display:flex;align-items:center;gap:8px;background:var(--pri2);border-radius:10px;padding:9px 12px}.sl-qk input{width:auto;min-height:0;margin:0;display:inline-block}.sl-qk label{margin:0;display:inline;color:var(--tx);font-weight:650;font-size:13.5px;cursor:pointer}.sl-qk span{font-size:12.5px;color:var(--mut)}
+.sl-quick{background:#fff0d9;color:#b45309}.sl-qa{display:block;font-size:12px;color:var(--mut);margin-top:3px}
 .sl-mb{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 .sl-lb{position:fixed;inset:0;background:rgba(0,0,0,.78);display:none;align-items:center;justify-content:center;z-index:90;cursor:zoom-out}.sl-lb.on{display:flex}.sl-lb img{max-width:92vw;max-height:90vh;border-radius:8px}
 .sl-pv{align-items:flex-start;overflow:auto;background:rgba(15,18,40,.7)}.sl-pw{margin:0 auto}
@@ -68,7 +70,7 @@
   document.head.append(css);
 
   // ---------- 상태 ----------
-  const S = { kind: "mis", ym: "", rows: [], edit: null, tmp: [], fee: null, loading: false };
+  const S = { kind: "mis", ym: "", rows: [], edit: null, tmp: [], fee: null, quick: false, loading: false };
   const todayYm = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   const lastDay = ym => { const [y, m] = ym.split("-").map(Number); return new Date(y, m, 0).getDate(); };
   const period = ym => ({ a: `${ym}-01`, b: `${ym}-${pad(lastDay(ym))}` });
@@ -101,19 +103,20 @@
   // ---------- 집계 ----------
   const rows = () => S.rows.slice().sort((x, y) => x.d.localeCompare(y.d) || String(x._k).localeCompare(String(y._k)));
   const count = l => ({ n: l.length, rec: l.filter(x => x.fee === "회수" || x.fee === "회수 및 재발송").length, re: l.filter(x => x.fee === "재발송" || x.fee === "회수 및 재발송").length,
-    amt: l.reduce((t, x) => t + (+x.a || 0), 0), amtN: l.filter(x => +x.a).length });
+    amt: l.reduce((t, x) => t + (+x.a || 0), 0), amtN: l.filter(x => +x.a).length,
+    qn: l.filter(x => x.quick).length, qa: l.reduce((t, x) => t + (x.quick ? (+x.qa || 0) : 0), 0) });
 
   // ---------- 화면 ----------
   function draw() {
     const root = document.getElementById("sl-body"); if (!root) return;
     const C = cfg(), pr = period(S.ym), l = rows(), c = count(l), mis = S.kind === "mis";
     const tiles = mis
-      ? `<div class="sl-tiles t3"><div class="sl-tile"><div class="l">오배송 건수</div><div class="v">${c.n}건</div><div class="s">이번 달 기록된 전체 건</div></div><div class="sl-tile"><div class="l">회수</div><div class="v">${c.rec}건</div><div class="s">&nbsp;</div></div><div class="sl-tile"><div class="l">재발송</div><div class="v">${c.re}건</div><div class="s">&nbsp;</div></div></div>`
+      ? `<div class="sl-tiles t4"><div class="sl-tile"><div class="l">오배송 건수</div><div class="v">${c.n}건</div><div class="s">이번 달 기록된 전체 건</div></div><div class="sl-tile"><div class="l">회수</div><div class="v">${c.rec}건</div><div class="s">&nbsp;</div></div><div class="sl-tile"><div class="l">재발송</div><div class="v">${c.re}건</div><div class="s">&nbsp;</div></div><div class="sl-tile"><div class="l">퀵비 합계</div><div class="v">${c.qn ? won(c.qa) : "–"}</div><div class="s">${c.qn ? `퀵 ${c.qn}건` : "퀵 발송 건이 없어요"}</div></div></div>`
       : `<div class="sl-tiles t2"><div class="sl-tile"><div class="l">배송사고 건수</div><div class="v">${c.n}건</div><div class="s">이번 달 기록된 전체 건</div></div><div class="sl-tile"><div class="l">결제 금액 합계</div><div class="v">${c.amtN ? won(c.amt) : "–"}</div><div class="s">${c.amtN ? c.amtN + "건 금액 입력됨" : "금액을 입력한 건이 없어요"}</div></div></div>`;
-    const head = mis ? "<th>택배비</th>" : `<th class="n">결제 금액</th>`;
+    const head = mis ? "<th>택배비 / 퀵비</th>" : `<th class="n">결제 금액</th>`;
     const body = S.loading ? `<tr><td colspan="7" class="sl-empty">불러오는 중…</td></tr>` : l.length ? l.map(x => `<tr>
-      <td>${H(x.d.slice(5).replace("-", "/"))}</td><td>${H(x.inv)}</td><td>${H(x.who)}</td><td style="max-width:340px;white-space:pre-wrap">${H(x.c)}</td>
-      ${mis ? `<td><span class="sl-tag ${(FEE.find(f => f[0] === x.fee) || [0, ""])[1]}">${H(x.fee || "")}</span></td>` : `<td class="n">${+x.a ? won(+x.a) : `<span class="sl-hint">–</span>`}</td>`}
+      <td>${H(x.d.slice(5).replace("-", "/"))}</td><td>${x.quick ? `<span class="sl-tag sl-quick">퀵</span> <span class="sl-hint">송장번호 없음</span>` : H(x.inv)}</td><td>${H(x.who)}</td><td style="max-width:340px;white-space:pre-wrap">${H(x.c)}</td>
+      ${mis ? `<td><span class="sl-tag ${(FEE.find(f => f[0] === x.fee) || [0, ""])[1]}">${H(x.fee || "")}</span>${x.quick ? `<span class="sl-qa">퀵비 ${+x.qa ? won(+x.qa) : "-"}</span>` : ""}</td>` : `<td class="n">${+x.a ? won(+x.a) : `<span class="sl-hint">–</span>`}</td>`}
       <td><div class="sl-th">${(x.img || []).filter(okImg).map((s, i) => `<img src="${s}" data-lb="${H(x._k)}:${i}" alt="캡처">`).join("") || `<span class="sl-hint">–</span>`}</div></td>
       <td style="white-space:nowrap"><button class="sl-ico" data-ed="${H(x._k)}" title="수정">✎</button><button class="sl-ico" data-del="${H(x._k)}" title="삭제">🗑</button></td></tr>`).join("")
       : `<tr><td colspan="7" class="sl-empty">이 달에는 기록된 내역이 없어요. 오른쪽 위 ‘내역 추가’로 시작하세요.</td></tr>`;
@@ -136,23 +139,33 @@
       const pz = o.querySelector("#sl-pz");
       pz.ondragover = e => { e.preventDefault(); pz.classList.add("hot"); }; pz.ondragleave = () => pz.classList.remove("hot");
       pz.ondrop = e => { e.preventDefault(); pz.classList.remove("hot"); [...e.dataTransfer.files].forEach(addFile); };
-      o.addEventListener("click", clickHandler); o.addEventListener("input", inputHandler);
+      o.addEventListener("click", clickHandler); o.addEventListener("input", inputHandler); o.addEventListener("change", changeHandler);
     }
     return o;
   };
   function openForm(k) {
     const x = k ? S.rows.find(r => r._k === k) : null, C = cfg(), mis = S.kind === "mis";
-    S.edit = x || null; S.tmp = x ? (x.img || []).filter(okImg) : []; S.fee = x ? x.fee : null;
+    S.edit = x || null; S.tmp = x ? (x.img || []).filter(okImg) : []; S.fee = x ? x.fee : null; S.quick = !!(x && x.quick);
     const o = overlay(), td = new Date(), def = S.ym === todayYm() ? `${td.getFullYear()}-${pad(td.getMonth() + 1)}-${pad(td.getDate())}` : `${S.ym}-01`;
     o.querySelector("#sl-mh").textContent = (x ? "내역 수정 · " : "내역 추가 · ") + C.label;
     o.querySelector("#sl-fg").innerHTML = `<label>날짜<input type="date" id="sl-d" value="${H(x ? x.d : def)}"></label>
       <label>송장번호<input id="sl-i" placeholder="예) 6012-1234-5678" value="${H(x ? x.inv : "")}"></label>
       <label>수령자<input id="sl-w" placeholder="예) 김OO" value="${H(x ? x.who : "")}"></label>
+      ${mis ? `<div class="full sl-qk"><input type="checkbox" id="sl-q" ${S.quick ? "checked" : ""}><label for="sl-q">퀵으로 발송</label><span>송장번호 없이 퀵비를 입력해요</span></div>` : ""}
       <label class="full">내용<textarea id="sl-c" rows="2" placeholder="${H(C.ph)}">${H(x ? x.c : "")}</textarea></label>
-      ${mis ? `<div class="full"><label style="margin:0">택배비 <span style="font-weight:400">(금액은 입력하지 않아요)</span></label><div class="sl-fee">${FEE.map(f => `<button type="button" data-fee="${f[0]}" class="${S.fee === f[0] ? "on" : ""}">${f[0]}</button>`).join("")}</div></div>`
+      ${mis ? `<div class="full"><label style="margin:0"><span id="sl-feel"></span></label><div class="sl-fee">${FEE.map(f => `<button type="button" data-fee="${f[0]}" class="${S.fee === f[0] ? "on" : ""}">${f[0]}</button>`).join("")}</div></div>
+        <label class="two" id="sl-qaw">퀵비 (원)<input id="sl-qa" inputmode="numeric" placeholder="예) 12,000" value="${x && x.quick && +x.qa ? NF.format(+x.qa) : ""}"></label>`
         : `<label class="two">결제 금액 (원, 선택)<input id="sl-a" inputmode="numeric" placeholder="비워 두면 건수만 집계" value="${x && +x.a ? NF.format(+x.a) : ""}"></label>`}`;
-    pimgs(); o.classList.add("on"); setTimeout(() => o.querySelector("#sl-i").focus(), 50);
+    pimgs(); syncQuick(); o.classList.add("on"); setTimeout(() => o.querySelector(S.quick ? "#sl-w" : "#sl-i").focus(), 50);
   }
+  // 퀵 체크: 송장번호 입력 끄기 + 택배비 → 퀵비(금액 입력) 로 전환
+  const syncQuick = () => {
+    if (S.kind !== "mis") return;
+    const i = document.getElementById("sl-i"), f = document.getElementById("sl-feel"), w = document.getElementById("sl-qaw"); if (!i || !f || !w) return;
+    i.disabled = S.quick; if (S.quick) { i.value = ""; i.placeholder = "퀵은 송장번호가 없어요"; } else i.placeholder = "예) 6012-1234-5678";
+    f.innerHTML = S.quick ? "퀵비 구분 <span style=\"font-weight:400\">(아래에 퀵비 금액을 입력해요)</span>" : "택배비 <span style=\"font-weight:400\">(금액은 입력하지 않아요)</span>";
+    w.style.display = S.quick ? "" : "none";
+  };
   const closeForm = () => { const o = document.getElementById("sl-ov"); if (o) o.classList.remove("on"); };
   const pimgs = () => { const el = document.getElementById("sl-pi"); if (el) el.innerHTML = S.tmp.map((s, i) => `<div><img src="${s}" data-lb2="${i}" alt="첨부"><button type="button" data-rm="${i}" title="빼기">✕</button></div>`).join(""); };
 
@@ -180,28 +193,30 @@
   async function submit() {
     const mis = S.kind === "mis", g = id => document.getElementById(id);
     const rec = { id: S.edit ? S.edit.id : uid(), d: g("sl-d").value, inv: g("sl-i").value.trim(), who: g("sl-w").value.trim(), c: g("sl-c").value.trim(), img: S.tmp };
-    if (mis) rec.fee = S.fee; else rec.a = +(g("sl-a").value.replace(/[^\d]/g, "") || 0);
-    if (!rec.d || !rec.inv || !rec.who || (mis && !rec.fee)) return say(mis ? "날짜·송장번호·수령자·택배비를 입력해 주세요" : "날짜·송장번호·수령자를 입력해 주세요", true);
+    if (mis) { rec.fee = S.fee; rec.quick = S.quick; if (S.quick) { rec.inv = ""; rec.qa = +(g("sl-qa").value.replace(/[^\d]/g, "") || 0); } } else rec.a = +(g("sl-a").value.replace(/[^\d]/g, "") || 0);
+    if (mis && S.quick) { if (!rec.d || !rec.who || !rec.fee || !rec.qa) return say("날짜·수령자·퀵비 구분·퀵비 금액을 입력해 주세요", true); }
+    else if (!rec.d || !rec.inv || !rec.who || (mis && !rec.fee)) return say(mis ? "날짜·송장번호·수령자·택배비를 입력해 주세요" : "날짜·송장번호·수령자를 입력해 주세요", true);
     const b = g("sl-sv"); b.disabled = true; b.textContent = "저장 중…";
     try { await save(rec, S.edit && S.edit._k); S.ym = rec.d.slice(0, 7); closeForm(); say("저장했어요"); await load(); }
     catch (e) { say("저장하지 못했어요: " + (e.message || e), true); }
     finally { b.disabled = false; b.textContent = "저장"; }
   }
-  const inputHandler = e => { if (e.target.id === "sl-a") { const n = e.target.value.replace(/[^\d]/g, ""); e.target.value = n ? NF.format(+n) : ""; } };
+  const changeHandler = e => { if (e.target.id === "sl-q") { S.quick = e.target.checked; syncQuick(); } };
+  const inputHandler = e => { if (e.target.id === "sl-a" || e.target.id === "sl-qa") { const n = e.target.value.replace(/[^\d]/g, ""); e.target.value = n ? NF.format(+n) : ""; } };
 
   // ---------- 명세서 ----------
   function paper() {
     const C = cfg(), pr = period(S.ym), l = rows(), c = count(l), now = new Date(), mis = S.kind === "mis";
     const td = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`, withImg = document.getElementById("sl-wimg").checked;
-    const sum = mis ? `<div><b>${c.n}건</b><span>오배송 전체</span></div><div><b>${c.rec}건</b><span>회수</span></div><div><b>${c.re}건</b><span>재발송</span></div>`
+    const sum = mis ? `<div><b>${c.n}건</b><span>오배송 전체</span></div><div><b>${c.rec}건</b><span>회수</span></div><div><b>${c.re}건</b><span>재발송</span></div>${c.qn ? `<div><b>${won(c.qa)}</b><span>퀵비 합계 (퀵 ${c.qn}건)</span></div>` : ""}`
       : `<div><b>${c.n}건</b><span>배송사고 전체</span></div>${c.amtN ? `<div><b>${won(c.amt)}</b><span>결제 금액 합계</span></div>` : ""}`;
-    const th = `<th style="width:42px">No</th><th style="width:78px">일자</th><th style="width:118px">송장번호</th><th style="width:70px">수령자</th><th>내용</th><th style="width:100px">${mis ? "택배비" : "결제 금액"}</th>`;
-    const body = l.map((x, i) => `<tr><td class="c">${i + 1}</td><td class="c">${H(x.d.slice(5).replace("-", "."))}</td><td class="c">${H(x.inv)}</td><td class="c">${H(x.who)}</td><td style="white-space:pre-wrap">${H(x.c)}</td>${mis ? `<td class="c">${H(x.fee || "")}</td>` : `<td class="n">${+x.a ? won(+x.a) : "-"}</td>`}</tr>`).join("");
+    const th = `<th style="width:42px">No</th><th style="width:78px">일자</th><th style="width:118px">송장번호</th><th style="width:70px">수령자</th><th>내용</th><th style="width:100px">${mis ? (c.qn ? "택배비 / 퀵비" : "택배비") : "결제 금액"}</th>`;
+    const body = l.map((x, i) => `<tr><td class="c">${i + 1}</td><td class="c">${H(x.d.slice(5).replace("-", "."))}</td><td class="c">${x.quick ? "퀵 (송장 없음)" : H(x.inv)}</td><td class="c">${H(x.who)}</td><td style="white-space:pre-wrap">${H(x.c)}</td>${mis ? `<td class="c">${H(x.fee || "")}${x.quick ? `<br>퀵비 ${+x.qa ? won(+x.qa) : "-"}` : ""}</td>` : `<td class="n">${+x.a ? won(+x.a) : "-"}</td>`}</tr>`).join("");
     const imgs = withImg && l.some(x => (x.img || []).some(okImg)) ? `<div class="imgs"><h4>첨부 캡처 이미지</h4>${l.map((x, i) => (x.img || []).filter(okImg).map(s => `<div class="im"><div>No.${i + 1} · ${H(x.who)} · ${H(x.inv)}</div><img src="${s}" alt=""></div>`).join("")).join("")}</div>` : "";
     document.getElementById("sl-paper").innerHTML = `<h2>${H(C.doc)}</h2>
       <div class="meta"><div class="k">수 신</div><div>세이고 귀중</div><div class="k">작성일</div><div>${td}</div><div class="k">대상 기간</div><div class="per">${fmtD(pr.a)} ~ ${fmtD(pr.b)} (${S.ym.replace("-", "년 ")}월 1일 ~ ${lastDay(S.ym)}일)</div></div>
       <div class="sum">${sum}</div><table><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>
-      ${mis ? `<div class="ref"><b>※ 집계 기준</b>‘회수 및 재발송’ 건은 회수 건수와 재발송 건수에 각각 1건씩 포함됩니다. 건별 비용은 세이고에서 산정해 주시기 바랍니다.</div>` : `<div class="ref"><b>${H(GUIDE[0])}</b>· ${H(GUIDE[1])}<br>· ${H(GUIDE[2])}</div>`}
+      ${mis ? `<div class="ref"><b>※ 집계 기준</b>‘회수 및 재발송’ 건은 회수 건수와 재발송 건수에 각각 1건씩 포함됩니다. 건별 택배비는 세이고에서 산정해 주시기 바랍니다.${c.qn ? " 퀵 발송 건은 퀵비를 별도로 기재하였습니다." : ""}</div>` : `<div class="ref"><b>${H(GUIDE[0])}</b>· ${H(GUIDE[1])}<br>· ${H(GUIDE[2])}</div>`}
       <div class="ft">위와 같이 ${S.ym.replace("-", "년 ")}월 ${H(C.label)} 내역을 전달합니다.</div>${imgs}`;
     document.getElementById("sl-pvt").textContent = `${C.doc} · ${S.ym.replace("-", "년 ")}월`;
   }
