@@ -342,8 +342,10 @@
 
   // ---------- 왼쪽 메뉴: 정아람 묶음 (app.js shell 이 호출) ----------
   window.PaNav = active => {
-    const shut = new Set(JSON.parse(localStorage.getItem("sbShut") || "[]")).has("정아람") && active !== "util/pa";
-    return `<div class="sec c2 ${shut ? "shut" : ""}" data-sec="정아람"><div class="sh" title="정아람"><div class="av">아</div><span class="nm">정아람</span><span class="cnt">1</span><span class="car">▾</span></div><div class="pg"><a class="prog ${active === "util/pa" ? "on" : ""}" href="#/util/pa" title="플레이오토 판독기"><span class="d"></span><span class="lb">플레이오토 판독기</span></a></div></div>`;
+    const extra = window.PaNavLinks || [], mine = ["util/pa"].concat(extra.map(x => x.id));
+    const shut = new Set(JSON.parse(localStorage.getItem("sbShut") || "[]")).has("정아람") && !mine.includes(active);
+    const link = (id, label) => `<a class="prog ${active === id ? "on" : ""}" href="#/${id}" title="${label}"><span class="d"></span><span class="lb">${label}</span></a>`;
+    return `<div class="sec c2 ${shut ? "shut" : ""}" data-sec="정아람"><div class="sh" title="정아람"><div class="av">아</div><span class="nm">정아람</span><span class="cnt">${1 + extra.length}</span><span class="car">▾</span></div><div class="pg">${link("util/pa", "플레이오토 판독기")}${extra.map(x => link(x.id, x.label)).join("")}</div></div>`;
   };
 
   const base = window.QuoteView;
