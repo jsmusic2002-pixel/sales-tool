@@ -91,8 +91,8 @@
 .sc-note{background:#fff7e6;border:1px solid #fde1a8;color:#8a5a00;border-radius:10px;padding:9px 13px;font-size:12.5px;margin-bottom:12px;line-height:1.55}`;
   document.head.append(css);
 
-  const baseRg = window.RgUtil;
-  window.RgUtil = a => (baseRg ? baseRg(a) : "") + `<a class="rw ${a === "util/secret" ? "on" : ""}" href="#/util/secret" title="SECRET (로그인 정보)"><span class="ic">🔐</span><span class="lb">SECRET</span></a>`;
+  // 업무 유틸리티 맨 위 (app.js 의 util 메뉴가 ${window.UtilTop(active)} 로 불러옴)
+  window.UtilTop = a => `<a class="rw ${a === "util/secret" ? "on" : ""}" href="#/util/secret" title="SECRET (로그인 정보)"><span class="ic">🔐</span><span class="lb">SECRET</span></a>`;
   const baseQ = window.QuoteView;
   window.QuoteView = shell => location.hash.startsWith("#/util/secret") ? view(shell) : baseQ(shell);
 
