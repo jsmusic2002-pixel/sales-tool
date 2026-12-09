@@ -65,7 +65,7 @@ function shell(active, body) {
   }).join("");
   idx.push({ l: "견적서", g: "업무 유틸리티", h: "#/util/quote" }, { l: "발주 체크", g: "업무 유틸리티", h: "#/util/order" }, { l: "플레이오토 판독기", g: "정아람", h: "#/util/pa" }, { l: "로켓그로스 입고생성", g: "업무 유틸리티", h: "#/util/rgin" });
   window.__menuIdx = idx;
-  const util = `<div class="grp">업무 유틸리티</div>
+  const util = `<div class="grp">업무 유틸리티</div>${window.UtilTop ? window.UtilTop(active) : ""}
     <a class="rw ${active === "util/quote" ? "on" : ""}" href="#/util/quote" title="견적서"><span class="ic">🧾</span><span class="lb">견적서</span></a>
     <a class="rw ${active === "util/order" ? "on" : ""}" href="#/util/order" title="발주 체크"><span class="ic">📦</span><span class="lb">발주 체크</span><span class="r" data-oc-badge>${window.OcBadge ? window.OcBadge() : ""}</span></a>`;
   const nick = (meName || user.email.split("@")[0]);
