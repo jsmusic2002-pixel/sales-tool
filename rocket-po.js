@@ -100,7 +100,7 @@
       catch (e) { data = await fetchAll("stock_snapshot", "api_idx,code,name,color,stock"); S.hasBc = false; }
       S.stock = data.map(r => ({ idx: String(r.api_idx), code: String(r.code ?? ""), name: String(r.name ?? ""), color: String(r.color ?? ""), stock: Math.max(0, Number(r.stock) || 0), bc: String(r.barcode ?? "").trim() }));
       S.byIdx = new Map(S.stock.map(r => [r.idx, r])); S.byBc = new Map(); S.byCode = new Map();
-      S.stock.forEach(r => { if (r.bc && !S.byBc.has(r.bc)) S.byBc.set(r.bc, r); if (r.code && !S.byCode.has(r.code)) S.byCode.set(r.code, r); });
+      S.stock.forEach(r => { if (r.bc) { const a = S.byBc.get(r.bc) || []; a.push(r); S.byBc.set(r.bc, a); } if (r.code && !S.byCode.has(r.code)) S.byCode.set(r.code, r); });
       const st = await sb.from("stock_sync_state").select("last_run_at,last_status").eq("id", 1).maybeSingle();
       S.stockAt = st.data?.last_run_at || null; S.stockErr = st.data?.last_status === "error"; S.stockLoaded = true;
     } catch (e) { console.warn("[로켓배송] 재고 불러오기 실패", e); S.stockErr = true; say("ERP 재고를 불러오지 못했어요: " + (e.message || e), true); }
@@ -152,7 +152,8 @@
   }
 
   // ---------- 계산 ----------
-  const skuOf = bc => { const m = S.maps.get(bc); if (m && S.byIdx.has(m)) return S.byIdx.get(m); return S.byBc.get(bc) || S.byCode.get(bc) || null; };
+  const skuOf = bc => { const m = S.maps.get(bc); if (m && S.byIdx.has(m)) return S.byIdx.get(m); const a = S.byBc.get(bc); if (a) return a.length > 1 ? a.slice().sort((x, y) => y.stock - x.stock)[0] : a[0]; return S.byCode.get(bc) || null; };
+  const dupBc = bc => (S.byBc.get(bc) || []).length > 1 && !S.maps.has(bc);
   const holdOf = sku => { if (!sku) return null; const t = today(); return S.holds.find(h => String(h.key) === sku.idx && h.until >= t) || null; };
   function calc() {
     const rem = new Map(); S.stock.forEach(r => rem.set(r.idx, r.stock));
@@ -234,9 +235,9 @@
     $("rk-tb").innerHTML = list.map(({ r, i, x, s }) => {
       const e = x.e, rs = effRs(i), pre = x.h && x.h.rs && !S.RS[i];
       return `<tr class="${x.h ? "hold" : ""}"><td>${H(r.po)}</td><td>${H(r.ct)}</td>
-        <td><div class="rk-nm">${H(r.nm)}</div><div class="rk-bc">${H(r.bc)}${e ? " · ERP " + H(e.code) : ""}</div>${x.h ? `<div style="margin-top:3px"><span class="rk-b hold">⚠ 알림 SKU · ~${md(x.h.until)}까지${x.h.rs ? " · 사유 미리 지정" : ""}</span></div>` : ""}</td>
+        <td><div class="rk-nm">${H(r.nm)}</div><div class="rk-bc">${H(r.bc)}${e ? " · ERP " + H(e.code) : ""}${dupBc(r.bc) ? ` · <span style="color:#b45309" title="ERP에 같은 바코드의 상품이 2개 이상 있어 재고가 더 많은 쪽을 썼어요. 다르면 ‘연결’로 지정하세요.">바코드 중복</span>` : ""}</div>${x.h ? `<div style="margin-top:3px"><span class="rk-b hold">⚠ 알림 SKU · ~${md(x.h.until)}까지${x.h.rs ? " · 사유 미리 지정" : ""}</span></div>` : ""}</td>
         <td>${H(r.due.replace(/^(\d{4})(\d\d)(\d\d)$/, "$2/$3"))}</td><td class="n">${r.q}</td>
-        <td class="n rk-st">${e ? `${NF.format(x.left)}<br><small>시작 ${NF.format(x.start)}</small>` : `<span class="rk-b zero">ERP 미매칭</span><br><button class="btn sm ghost" data-map="${i}" style="margin-top:4px">연결</button>`}</td>
+        <td class="n rk-st">${e ? `${NF.format(x.left)}<br><small>시작 ${NF.format(x.start)}</small>` : `<span class="rk-b zero">ERP 미매칭</span><br><button class="btn sm ghost" data-map="${i}" style="margin-top:4px">연결</button>`}${e && dupBc(r.bc) ? `<br><button class="btn sm ghost" data-map="${i}" style="margin-top:4px">변경</button>` : ""}</td>
         <td class="n"><input class="rk-q ${x.auto ? "" : "chg"}" type="number" min="0" max="${r.q}" value="${x.c}" data-q="${i}"></td>
         <td>${s !== "full" ? `<select class="rk-rs ${rs ? "" : "need"}" data-rs="${i}"><option value="">사유 선택…</option>${reasons().map(t => `<option ${rs === t ? "selected" : ""}>${H(t)}</option>`).join("")}</select>${pre ? `<div class="rk-bc" style="color:#b45309">알림 SKU에서 미리 지정됨</div>` : ""}` : `<span class="rk-bc">-</span>`}</td>
         <td><span class="rk-b ${s === "full" ? "ok" : s === "part" ? "part" : "zero"}">${s === "full" ? "전량" : s === "part" ? "부분" : "미확정"}</span></td>
