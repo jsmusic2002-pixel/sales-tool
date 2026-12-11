@@ -65,8 +65,7 @@
 .sl-paper table{width:100%;border-collapse:collapse;border:1px solid #333}.sl-paper th{background:#f1f2f5;color:#111;border:1px solid #999;font-size:12px;height:30px;text-align:center;padding:0 6px;position:static}.sl-paper td{border:1px solid #bbb;padding:6px 8px;font-size:12px;height:auto;white-space:normal;max-width:none;color:#111;background:none!important}.sl-paper td.c{text-align:center}.sl-paper td.n{text-align:right}
 .sl-paper .ref{margin-top:16px;border:1px solid #bbb;background:#fafafa;padding:10px 14px;font-size:12px}.sl-paper .ref b{display:block;margin-bottom:3px}.sl-paper .ft{margin-top:22px;text-align:center;color:#555;font-size:11.5px}
 .sl-paper .imgs{page-break-before:always;margin-top:26px}.sl-paper .imgs h4{margin:0 0 10px;font-size:14px}.sl-paper .im{display:inline-block;width:48%;margin:0 1% 14px 0;vertical-align:top;font-size:11.5px}.sl-paper .im img{width:100%;max-height:230px;object-fit:contain;border:1px solid #ccc}
-@page{size:A4;margin:12mm}
-@media print{body{background:#fff!important}body>*:not(#sl-pvov){display:none!important}#sl-pvov{position:static!important;display:block!important;background:none;padding:0;overflow:visible}.sl-pb{display:none!important}.sl-paper{box-shadow:none;width:auto;padding:0;min-height:0}}`;
+@media print{body:has(#sl-pvov.on){background:#fff!important}body:has(#sl-pvov.on)>*:not(#sl-pvov){display:none!important}body:has(#sl-pvov.on) #sl-pvov{position:static!important;display:block!important;background:none;padding:0;overflow:visible}body:has(#sl-pvov.on) .sl-pb{display:none!important}body:has(#sl-pvov.on) .sl-paper{box-shadow:none;width:auto;padding:0;min-height:0}}`;
   document.head.append(css);
 
   // ---------- 상태 ----------
@@ -252,7 +251,7 @@
       case "save": submit(); break;
       case "pdf": openPaper(); break;
       case "pvx": document.getElementById("sl-pvov").classList.remove("on"); break;
-      case "print": { const t0 = document.title; document.title = `${cfg().doc}_${S.ym}`; window.print(); document.title = t0; break; }
+      case "print": { const t0 = document.title, pg = document.createElement("style"); pg.textContent = "@page{size:A4;margin:12mm}"; document.head.append(pg); document.title = `${cfg().doc}_${S.ym}`; window.print(); document.title = t0; pg.remove(); break; }
     }
   }
   function lb(s) {
