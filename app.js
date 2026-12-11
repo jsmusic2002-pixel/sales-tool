@@ -63,7 +63,7 @@ function shell(active, body) {
     const items = sec.items.map(([id, label]) => [PLUGINS.find(p => p.id === id), label]).filter(([p]) => p);
     return `<div class="sec c${n % 4} ${shut.has(sec.title) && !items.some(([p]) => active.startsWith(p.id + "/")) ? "shut" : ""}" data-sec="${esc(sec.title)}"><div class="sh" title="${esc(sec.title)}"><div class="av ${sec.icon.length > 2 ? "n" : ""}">${esc(sec.icon)}</div><span class="nm">${esc(sec.title)}</span><span class="cnt">${items.length}</span><span class="car">▾</span></div><div class="pg">${items.map(([p, l]) => progNav(p, l, n)).join("")}</div></div>`;
   }).join("");
-  idx.push({ l: "견적서", g: "업무 유틸리티", h: "#/util/quote" }, { l: "발주 체크", g: "업무 유틸리티", h: "#/util/order" }, { l: "플레이오토 판독기", g: "정아람", h: "#/util/pa" }, { l: "로켓그로스 입고생성", g: "업무 유틸리티", h: "#/util/rgin" });
+  idx.push({ l: "견적서", g: "업무 유틸리티", h: "#/util/quote" }, { l: "발주 체크", g: "업무 유틸리티", h: "#/util/order" }, { l: "플레이오토 판독기", g: "정아람", h: "#/util/pa" }, { l: "테무 발주서 변환기", g: "정아람", h: "#/util/temu-po" }, { l: "로켓그로스 입고생성", g: "업무 유틸리티", h: "#/util/rgin" });
   window.__menuIdx = idx;
   const util = `<div class="grp">업무 유틸리티</div>${window.UtilTop ? window.UtilTop(active) : ""}
     <a class="rw ${active === "util/quote" ? "on" : ""}" href="#/util/quote" title="견적서"><span class="ic">🧾</span><span class="lb">견적서</span></a>
