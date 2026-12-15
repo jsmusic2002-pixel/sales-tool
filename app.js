@@ -204,55 +204,63 @@ async function renderErrs(p) {
     const finish = (v, label) => finishAs(e, v, label);
     const open = `<a class="btn sm ghost" href="#/${p.id}/t/${l.ns}?new=${encodeURIComponent(p.errorKey ? p.errorKey(e) : e)}">DB 표에서 직접 열기 →</a>`;
     try {
-      if (l.inline && l.inline.kind === "pick") {
-        const m = (await getNs(`${l.inline.master.plugin || p.id}/${l.inline.master.ns}`)).filter(r => r.v[3] !== "NO");
-        cell.innerHTML = `<div class="mut" style="margin-bottom:6px">이카운트 품목(기초자료)에서 고르세요 — 이름이 비슷한 품목을 자동으로 찾았습니다. 입력창을 고쳐 다시 찾을 수도 있습니다.</div>
-          <input class="eq" style="width:100%" value="${esc(tokOf(e).join(" "))}"><div class="plist el"></div><div style="margin-top:8px">${open}</div>`;
-        const inp = cell.querySelector(".eq"), lst = cell.querySelector(".el");
-        const draw = () => {
-          const hit = rankBy(tokOf(inp.value), m, r => `${r.k} ${r.v[0]} ${r.v[2] || ""}`, 10);
-          lst.innerHTML = hit.map((h, j) => `<div class="pick" data-j="${j}"><b>${esc(h.it.v[0])}</b> <span class="mut">${esc(h.it.k)}</span>${h.full ? ` <span class="ok" style="font-size:12px">일치</span>` : ""}</div>`).join("") || `<div class="mut" style="padding:6px 10px">일치하는 품목이 없습니다</div>`;
-          lst.querySelectorAll(".pick").forEach(el => el.onclick = () => { const r = hit[+el.dataset.j].it; finish([r.k, r.v[0]], `${r.v[0]} (${r.k})`); });
+      if (l.inline && ["pick", "price", "set"].includes(l.inline.kind)) {
+        // ── 통일 패널: 제목 · 입력 · 진행/저장 (품목매칭 · 특별매칭 · 판매가 공통) ──
+        const kind = l.inline.kind;
+        const PANEL = (ic, ti, body, foot) => `<div class="mp"><div class="mp-h"><div class="mp-ic">${ic}</div><h4>${ti}</h4><span class="mp-src" title="${esc(e)}">${esc(e)}</span></div><div class="mp-b">${body}</div><div class="mp-f">${foot}</div></div><div style="margin-top:8px">${open}</div>`;
+        const STEP = (key, v, sm) => `<div class="mp-st${sm ? " sm" : ""}" data-s="${key}"><button type="button" data-d="-1">−</button><input type="number" min="1" value="${v}"><button type="button" data-d="1">+</button></div>`;
+        const PROG = (ok, all, extra) => `<div class="mp-prog"><div class="mp-bar"><i style="width:${all ? ok / all * 100 : 0}%"></i></div><span>${ok} / ${all} ${extra}</span></div>`;
+        const wireStep = (key, get, set) => { const w = cell.querySelector(`[data-s="${key}"]`); if (!w) return; w.querySelectorAll("button").forEach(b => b.onclick = () => set(get() + +b.dataset.d)); w.querySelector("input").onchange = ev => set(+ev.target.value || 1); };
+        const wireSearch = (inp, dd, list, onPick) => {
+          const draw = () => { const h = list(inp.value); dd.hidden = false;
+            dd.innerHTML = h.map((o, j) => `<div data-j="${j}"><span>${esc(o.label)}</span>${o.code ? `<span class="cd">${esc(o.code)}</span>` : ""}${o.full ? `<small>일치</small>` : ""}</div>`).join("") || `<div class="emp">일치하는 SKU가 없습니다</div>`;
+            dd.querySelectorAll("[data-j]").forEach(d => d.onmousedown = ev => { ev.preventDefault(); onPick(h[+d.dataset.j]); }); };
+          inp.oninput = draw; inp.onfocus = draw; inp.onblur = () => setTimeout(() => { dd.hidden = true; }, 120);
         };
-        inp.oninput = draw; draw();
-      } else if (l.inline && l.inline.kind === "price") {
-        const pr = l.inline.parse(e);
-        cell.innerHTML = `<div class="mut" style="margin-bottom:6px">판매가(부가세 포함 단가)가 없는 품목입니다 — <b>${esc(pr.name || pr.k)}</b> <span class="mut">${esc(pr.k)}</span></div>
-          <div class="row" style="align-items:end"><label style="flex:0 0 200px">판매가 (원)<input type="number" min="0" class="pp" style="width:100%"></label><button type="button" class="pps">저장</button></div><div style="margin-top:8px">${open}</div>`;
-        const go = () => { const v = +cell.querySelector(".pp").value; if (!(v > 0)) return toast("판매가를 입력하세요.", true); finishAs(pr.k, [pr.name, v], `${v.toLocaleString()}원`); };
-        cell.querySelector(".pps").onclick = go; cell.querySelector(".pp").onkeydown = ev => { if (ev.key === "Enter") go(); };
-        cell.querySelector(".pp").focus();
-      } else if (l.inline && l.inline.kind === "set") {
-        const names = (await getNs(`${p.id}/${l.inline.items}`)).map(r => r.k), segs = parseSegs(e); let split = 0, splitTouched = false;
-        cell.innerHTML = `<div class="mut" style="margin-bottom:6px">세트 상품입니다 — 구성 품목을 하나씩 골라 주세요. 수량만큼 같은 품목이 반복됩니다.</div><div class="sg"></div>
-          <div class="row" style="align-items:end;margin-top:8px"><button type="button" class="btn sm ghost sadd">+ 품목 추가</button>
-          <label style="flex:0 0 130px">분리수<input type="number" min="1" class="ssp" style="width:100%"></label><button type="button" class="ssv">특별매칭 저장</button><span class="mut ssn"></span></div><div style="margin-top:8px">${open}</div>`;
-        const sg = cell.querySelector(".sg"), ssp = cell.querySelector(".ssp"), ssv = cell.querySelector(".ssv"), ssn = cell.querySelector(".ssn");
-        const sync = () => {
-          const items = segs.flatMap(g => g.name ? Array(Math.max(1, g.qty)).fill(g.name) : []), tot = segs.reduce((a, g) => a + Math.max(1, g.qty), 0);
-          if (!splitTouched) ssp.value = tot; split = +ssp.value || tot;
-          const ok = segs.every(g => g.name); ssv.disabled = !ok; ssn.textContent = ok ? `${items.length}개 품목 · 합계 금액을 ${split}로 나눠 각 행에 넣습니다` : `품목을 모두 선택하세요 (${segs.filter(g => g.name).length}/${segs.length})`;
-          return items;
-        };
-        const drawSegs = () => {
-          sg.innerHTML = segs.map((g, k) => `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px"><div class="row" style="align-items:center;gap:8px">
-            <div style="flex:1 1 260px;font-size:13px" class="mut">${g.src ? esc(g.src) : `품목 ${k + 1}`}</div><label style="flex:0 0 90px;font-size:13px">수량<input type="number" min="1" data-k="${k}" class="sq" value="${g.qty}" style="width:100%"></label>
-            ${segs.length > 1 ? `<button type="button" class="btn sm ghost sdel" data-k="${k}">삭제</button>` : ""}</div>
-            ${g.name ? `<div style="margin-top:6px"><span class="ok">✓</span> <b>${esc(g.name)}</b> <button type="button" class="btn sm ghost sre" data-k="${k}">다시 선택</button></div>` : `<input class="sqy" data-k="${k}" style="width:100%;margin-top:6px" value="${esc(g.q)}"><div class="plist" id="sl${k}"></div>`}</div>`).join("");
-          sg.querySelectorAll(".sq").forEach(x => x.oninput = () => { segs[+x.dataset.k].qty = +x.value || 1; sync(); });
-          sg.querySelectorAll(".sdel").forEach(x => x.onclick = () => { segs.splice(+x.dataset.k, 1); drawSegs(); });
-          sg.querySelectorAll(".sre").forEach(x => x.onclick = () => { segs[+x.dataset.k].name = null; drawSegs(); });
-          sg.querySelectorAll(".sqy").forEach(x => { const k = +x.dataset.k, lst = $("#sl" + k), dr = () => {
-              segs[k].q = x.value; const hit = rankBy(tokOf(x.value), names, n => n, 6);
-              lst.innerHTML = hit.map((h, j) => `<div class="pick" data-j="${j}">${esc(h.it)}${h.full ? ` <span class="ok" style="font-size:12px">일치</span>` : ""}</div>`).join("") || `<div class="mut" style="padding:6px 10px">일치하는 품목이 없습니다 — 검색어를 바꿔 보세요</div>`;
-              lst.querySelectorAll(".pick").forEach(el => el.onclick = () => { segs[k].name = hit[+el.dataset.j].it; drawSegs(); });
-            }; x.oninput = dr; dr(); });
-          sync();
-        };
-        ssp.oninput = () => { splitTouched = true; sync(); };
-        cell.querySelector(".sadd").onclick = () => { segs.push({ src: "", qty: 1, q: "", name: null }); drawSegs(); };
-        ssv.onclick = () => { const items = sync(); finish([String(split), items.join("\n")], `특별매칭 ${items.length}개 품목 (분리수 ${split})`); };
-        drawSegs();
+        const SKUROW = (k, st, qtyCol, canDel, ph) => `<div class="mp-rw${qtyCol ? "" : " one"}"><div class="mp-no${st.name ? " ok" : ""}">${qtyCol ? k + 1 : ""}</div>${st.name
+          ? `<div class="mp-ch"><span class="ck">✓</span><b title="${esc(st.name)}">${esc(st.name)}</b>${st.code ? `<span class="mut" style="font-size:12px">${esc(st.code)}</span>` : ""}<button type="button" data-re="${k}">변경</button></div>`
+          : `<div class="mp-cb"><input class="mp-q" data-k="${k}" placeholder="${ph}" title="${esc(st.src || "")}" value="${esc(st.q || "")}" autocomplete="off"><div class="mp-dd" data-dd="${k}" hidden></div></div>`}
+          ${qtyCol ? `<div class="mp-qt">${STEP("q" + k, st.qty, true)}<span class="mut">개</span></div>${canDel ? `<button type="button" class="mp-rm" title="삭제" data-del="${k}">✕</button>` : "<span></span>"}` : ""}</div>`;
+        if (kind === "pick") {
+          const m = (await getNs(`${l.inline.master.plugin || p.id}/${l.inline.master.ns}`)).filter(r => r.v[3] !== "NO");
+          const st = { name: null, code: "", r: null, q: tokOf(e).join(" ") };
+          const draw = () => {
+            cell.innerHTML = PANEL("🔎", "SKU 선택", `<div class="mp-cols" style="grid-template-columns:30px 1fr"><span></span><span>SKU</span></div>${SKUROW(0, st, false, false, "SKU 이름·코드 검색")}`,
+              PROG(st.name ? 1 : 0, 1, "선택") + `<button type="button" class="mp-save" ${st.name ? "" : "disabled"}>저장</button>`);
+            const inp = cell.querySelector(".mp-q"), re = cell.querySelector("[data-re]");
+            if (re) re.onclick = () => { st.name = null; draw(); };
+            if (inp) { wireSearch(inp, cell.querySelector("[data-dd]"), q => { st.q = q; return rankBy(tokOf(q), m, r => `${r.k} ${r.v[0]} ${r.v[2] || ""}`, 8).map(h => ({ label: h.it.v[0], code: h.it.k, full: h.full, r: h.it })); }, o => { st.name = o.label; st.code = o.code; st.r = o.r; draw(); }); inp.focus(); }
+            cell.querySelector(".mp-save").onclick = () => { const r = st.r; finish([r.k, r.v[0]], `${r.v[0]} (${r.k})`); };
+          };
+          draw();
+        } else if (kind === "price") {
+          const pr = l.inline.parse(e); let val = "";
+          const num = () => +val.replace(/,/g, "") || 0;
+          cell.innerHTML = PANEL("₩", "판매가 입력", `<div class="mp-cols" style="grid-template-columns:1fr"><span>판매가 (VAT 포함 단가)</span></div><div class="mp-pr"><input type="text" inputmode="numeric" placeholder="0"><b>원</b></div>`,
+            `<div class="mp-prog"><div class="mp-bar"><i style="width:0"></i></div><span class="mp-pn">0 / 1 입력</span></div><button type="button" class="mp-save" disabled>저장</button>`);
+          const inp = cell.querySelector(".mp-pr input"), sv = cell.querySelector(".mp-save"), bar = cell.querySelector(".mp-bar i"), pn = cell.querySelector(".mp-pn");
+          const go = () => { if (!(num() > 0)) return toast("판매가를 입력하세요.", true); finishAs(pr.k, [pr.name, num()], `${num().toLocaleString()}원`); };
+          inp.oninput = () => { const d = inp.value.replace(/\D/g, ""); val = d ? (+d).toLocaleString() : ""; inp.value = val; sv.disabled = !(num() > 0); bar.style.width = num() > 0 ? "100%" : "0"; pn.textContent = `${num() > 0 ? 1 : 0} / 1 입력`; };
+          inp.onkeydown = ev => { if (ev.key === "Enter") go(); }; sv.onclick = go; inp.focus();
+        } else {
+          const names = (await getNs(`${p.id}/${l.inline.items}`)).map(r => r.k), segs = parseSegs(e); let split = null;
+          const total = () => segs.reduce((a, g) => a + Math.max(1, g.qty), 0);
+          const setN = n => { n = Math.min(20, Math.max(1, n)); while (segs.length < n) segs.push({ src: "", qty: 1, q: "", name: null }); segs.length = n; draw(); };
+          const draw = () => {
+            const ok = segs.filter(g => g.name).length, tot = total(), sp = split ?? tot, all = ok === segs.length;
+            cell.innerHTML = PANEL("🧩", "특별매칭",
+              `<div class="mp-cnt"><label>구성 품목 수</label>${STEP("n", segs.length)}<span class="mut">종류</span></div>
+               <div class="mp-cols"><span></span><span>SKU</span><span>수량</span><span></span></div>${segs.map((g, k) => SKUROW(k, g, true, segs.length > 1, "SKU 이름·코드 검색")).join("")}`,
+              PROG(ok, segs.length, `선택 · 총 ${tot}개`) + `<div class="mp-sp">금액 나누기${STEP("sp", sp, true)}행</div><button type="button" class="mp-save" ${all ? "" : "disabled"}>저장</button>`);
+            wireStep("n", () => segs.length, setN); wireStep("sp", () => split ?? tot, v => { split = Math.max(1, v); draw(); });
+            segs.forEach((g, k) => wireStep("q" + k, () => g.qty, v => { g.qty = Math.max(1, v); draw(); }));
+            cell.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { segs.splice(+b.dataset.del, 1); draw(); });
+            cell.querySelectorAll("[data-re]").forEach(b => b.onclick = () => { segs[+b.dataset.re].name = null; draw(); });
+            cell.querySelectorAll(".mp-q").forEach(inp => { const k = +inp.dataset.k; wireSearch(inp, cell.querySelector(`[data-dd="${k}"]`), q => { segs[k].q = q; return rankBy(tokOf(q), names, n => n, 8).map(h => ({ label: h.it, code: "", full: h.full })); }, o => { segs[k].name = o.label; draw(); }); });
+            cell.querySelector(".mp-save").onclick = () => { const items = segs.flatMap(g => Array(Math.max(1, g.qty)).fill(g.name)), sp2 = split ?? tot; finish([String(sp2), items.join("\n")], `특별매칭 ${items.length}개 품목 (분리수 ${sp2})`); };
+          };
+          draw();
+        }
       } else cell.innerHTML = `<div class="mut" style="margin-bottom:8px">이 항목은 DB 표에서 등록합니다.</div>${open}`;
     } catch (err) { cell.innerHTML = `<span class="err">불러오기 실패: ${esc(err.message || err)}</span>`; }
   });
