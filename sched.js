@@ -66,7 +66,21 @@
 body.sc-hasban{padding-top:46px}
 .sc-pop .h{background:var(--err,#dc2626);color:#fff;margin:-18px -18px 0;padding:14px 18px;font-weight:800;font-size:16px;border-radius:14px 14px 0 0}.sc-pop .it{padding:12px 0;border-bottom:1px solid var(--line,#e5e7eb);display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sc-pop .it .m{flex:1;min-width:180px}.sc-pop .it .t{font-weight:700}
 .sc-pop .f{display:flex;gap:10px;align-items:center;margin-top:14px}.sc-pop .f .m{flex:1;font-size:12.5px;color:var(--mut,#6b7280)}
-.sc-st{display:grid;grid-template-columns:34px 1fr 1.7fr 60px;gap:8px;align-items:center;margin-bottom:8px}.sc-st input{width:100%;font:inherit;height:36px;border:1px solid var(--line,#e5e7eb);border-radius:9px;padding:0 10px;background:var(--bg,#f5f6f8);color:var(--tx,#16181d)}.sc-st .mut{font-size:12.5px;color:var(--mut,#6b7280)}
+.sc-hid{display:none!important}.sc-mo .sc-card.sc-wide{width:min(760px,96vw)}
+.sc-set h3{display:flex;align-items:baseline;gap:8px}.sc-sub{font-size:12px;font-weight:400;color:var(--mut,#6b7280)}.sc-note{margin:0 0 12px;font-size:13px;line-height:1.6;color:var(--mut,#6b7280)}
+.sc-add{display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;padding:10px;border:1px dashed var(--line,#e5e7eb);border-radius:10px;margin-bottom:12px;background:var(--bg,#f5f6f8)}.sc-add input{background:var(--card,#fff)}.sc-add .sc-pri{height:36px;padding:0 16px}
+.sc-sh,.sc-sr{display:grid;grid-template-columns:44px 1.1fr 1.7fr 132px;gap:8px;align-items:center}.sc-sh{font-size:12px;color:var(--mut,#6b7280);font-weight:600;padding:0 4px 6px;border-bottom:1px solid var(--line,#e5e7eb)}
+.sc-sl{max-height:min(46vh,420px);overflow:auto;margin-right:-6px;padding-right:6px}.sc-sr{padding:7px 4px;border-bottom:1px solid var(--line,#e5e7eb)}.sc-sr input{width:100%;min-width:0}.sc-sr .nm{font-weight:700}
+.sc-lgb{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px dashed var(--line,#e5e7eb);cursor:pointer;margin:0}.sc-lgb:hover{border-color:var(--pri,#4f46e5);background:var(--pri2,#eef0ff)}.sc-lgb i{position:absolute;right:-5px;bottom:-5px;width:16px;height:16px;border-radius:50%;background:var(--pri,#4f46e5);color:#fff;font-size:11px;font-style:normal;display:grid;place-items:center;line-height:1}
+.sc-sr .ac{display:flex;gap:4px;justify-content:flex-end}.sc-btn.sm{padding:4px 8px;font-size:12px}.sc-btn.dg.sure{background:var(--err,#dc2626);border-color:var(--err,#dc2626);color:#fff}
+.sc-sf{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}.sc-sf .tip{flex:1 1 260px;font-size:12.5px;line-height:1.55;color:var(--mut,#6b7280)}
+.sc-mq{position:relative;margin:0 2px 8px}.sc-mq .bx{display:flex;align-items:center;gap:8px;height:36px;border-radius:10px;padding:0 10px;background:rgba(255,255,255,.1);border:1px solid transparent;color:#e4e7fb}.sc-mq .bx:focus-within{border-color:#818cf8;background:rgba(255,255,255,.14)}
+.sc-mq input{flex:1;min-width:0;background:none!important;border:0!important;outline:0;color:#fff;font:inherit;font-size:13px;height:auto!important;padding:0!important;box-shadow:none!important}.sc-mq input::placeholder{color:#9ea5cc}.sc-mq .x{display:none;cursor:pointer;color:#9ea5cc;font-size:12px}.sc-mq.has .x{display:block}
+.sc-res{margin:6px 2px 12px;background:#1b1f3d;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:5px;max-height:300px;overflow:auto;flex:none}.sc-res .it{display:flex;align-items:center;gap:9px;padding:6px 7px;border-radius:9px;cursor:pointer}.sc-res .it:hover,.sc-res .it.sel{background:rgba(255,255,255,.09)}
+.sc-res .nm{flex:1;min-width:0;font-size:13px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sc-res .nm mark{background:none;color:#a5b4fc;font-weight:800}.sc-res .nm small{display:block;font-size:10.5px;color:#8f95b8;overflow:hidden;text-overflow:ellipsis}
+.sc-res .go{border:0;border-radius:7px;padding:5px 9px;font:inherit;font-size:12px;font-weight:700;background:#4f46e5;color:#fff;cursor:pointer;white-space:nowrap;height:auto;box-shadow:none}.sc-res .go.no{background:rgba(255,255,255,.1);color:#b9bfe0;font-weight:600}
+.sc-res .empty{padding:12px 8px;font-size:12.5px;color:#9ea5cc;line-height:1.7}.sc-res .empty a{color:#a5b4fc;text-decoration:underline}.sc-res .hint{padding:5px 8px 3px;font-size:11px;color:#7f86ab;display:flex;gap:8px}.sc-res .hint kbd{background:rgba(255,255,255,.1);border-radius:4px;padding:1px 5px;font-size:10px}
+.sc-res .sc-lg{width:26px;height:26px}
 .sc-empty{color:var(--mut,#6b7280);padding:10px}
 @media(max-width:900px){.sc-kb{grid-template-columns:1fr}}`;
   document.head.appendChild(css);
@@ -192,24 +206,74 @@ body.sc-hasban{padding-top:46px}
   async function setDone(id, v) { const { error } = await sb.from("sched_items").update({ done: v, done_at: v ? new Date().toISOString() : null }).eq("id", id); if (error) return say(error.message, true); await refresh(); }
   async function removeItem(i) { const { error } = await sb.from("sched_items").delete().eq("id", i.id); if (error) return say(error.message, true); const ps = (i.files || []).map(f => f.path); if (ps.length) await sb.storage.from(BUCKET).remove(ps); say("삭제했습니다."); await refresh(); }
 
-  // ---------- 쇼핑몰 설정 ----------
+  // ---------- 쇼핑몰 설정 (추가 · 삭제 · 이름/주소/로고) ----------
+  const resort = () => S.malls.sort(ko);
   function openSettings() {
-    const m = modal("", ""), paint = () => {
-      m.firstElementChild.innerHTML = `<div class="sc-cp"><h3>쇼핑몰 설정 <span style="font-size:12px;font-weight:400;color:var(--mut,#6b7280)">· 전 직원 공통</span></h3>
-        <div class="sc-st mut" style="font-weight:600"><span>로고</span><span>쇼핑몰</span><span>판매자 관리 사이트 주소</span><span></span></div>
-        ${S.malls.map((x, k) => `<div class="sc-st"><label style="cursor:pointer;margin:0" title="클릭해서 로고 이미지 올리기">${LG(x, 1)}<input type="file" accept="image/*" hidden data-k="${k}"></label><b>${H(x.name)}</b><input data-u="${k}" value="${H(x.url)}" placeholder="https://"><span class="mut">${x.logo ? `<button class="sc-btn" data-rl="${k}" style="padding:2px 6px;font-size:11px">로고 삭제</button>` : urlOf(x) ? "✓" : "미등록"}</span></div>`).join("")}
-        <div class="sc-cf" style="flex-wrap:wrap"><span class="m">로고를 누르면 이미지를 올릴 수 있어요. 파일 이름을 쇼핑몰 이름(예: 네이버.png)으로 맞춰 여러 개를 한 번에 올릴 수도 있어요.</span>
-        <label class="sc-btn" style="cursor:pointer">🖼 로고 한 번에 올리기<input type="file" accept="image/*" multiple hidden id="sc-bulk"></label><button class="sc-pri" data-x="close">닫기</button></div></div>`;
-      m.querySelector('[data-x="close"]').onclick = () => m.remove();
-      m.querySelectorAll("[data-k]").forEach(i => i.onchange = async () => { const f = i.files[0]; if (!f) return; const x = S.malls[+i.dataset.k]; try { x.logo = await resize(f); await saveMall(x); say(`${x.name} 로고를 저장했습니다.`); paint(); draw(); } catch (e) { say("로고 저장 실패: " + (e.message || e), true); } });
-      m.querySelectorAll("[data-rl]").forEach(b => b.onclick = async () => { const x = S.malls[+b.dataset.rl]; x.logo = ""; await saveMall(x); paint(); draw(); });
-      m.querySelectorAll("[data-u]").forEach(i => i.onchange = async () => { const x = S.malls[+i.dataset.u]; x.url = i.value.trim(); const { error } = await saveMall(x); if (error) return say(error.message, true); say(`${x.name} 주소를 저장했습니다.`); paint(); draw(); });
-      m.querySelector("#sc-bulk").onchange = async ev => { const norm = s => s.replace(/\.[^.]+$/, "").replace(/[\s()（）_\-]/g, "").toLowerCase(); let n = 0, miss = [];
+    const m = modal("", "sc-wide"), keepScroll = () => { const l = m.querySelector(".sc-sl"); return l ? l.scrollTop : 0; };
+    const paint = (top) => {
+      m.firstElementChild.innerHTML = `<div class="sc-cp sc-set"><h3>쇼핑몰 설정 <span class="sc-sub">전 직원 공통 · ${S.malls.length}개</span></h3>
+        <p class="sc-note">쇼핑몰을 추가·삭제하고 이름, 판매자 사이트 주소, 로고를 관리합니다.<br>여기서 바꾸면 모든 직원의 알리미와 왼쪽 「쇼핑몰 바로가기」에 바로 반영돼요.</p>
+        <div class="sc-add"><input class="an" placeholder="새 쇼핑몰 이름 (예: 무신사)"><input class="au" placeholder="판매자 사이트 주소 (선택)"><button class="sc-pri ad" disabled>＋ 추가</button></div>
+        <div class="sc-sh"><span>로고</span><span>쇼핑몰</span><span>판매자 사이트 주소</span><span></span></div>
+        <div class="sc-sl">${S.malls.map((x, k) => `<div class="sc-sr"><label class="sc-lgb" title="클릭해서 로고 이미지 올리기">${LG(x, 1)}<i>＋</i><input class="sc-hid" type="file" accept="image/*" data-k="${k}"></label>
+          <input class="nm" data-n="${k}" value="${H(x.name)}"><input class="ur" data-u="${k}" value="${H(x.url)}" placeholder="https://">
+          <span class="ac">${x.logo ? `<button class="sc-btn sm" data-rl="${k}">로고 삭제</button>` : ""}<button class="sc-btn sm dg" data-del="${k}">삭제</button></span></div>`).join("") || `<div class="sc-empty">등록된 쇼핑몰이 없습니다. 위에서 추가해 주세요.</div>`}</div>
+        <div class="sc-sf"><span class="tip">💡 로고 칸을 누르면 이미지를 올릴 수 있어요. 파일 이름을 쇼핑몰 이름으로(예: 네이버.png) 만들면 여러 개를 한 번에 올릴 수 있어요.</span>
+        <label class="sc-btn">🖼 로고 한 번에 올리기<input class="sc-hid" type="file" accept="image/*" multiple id="sc-bulk"></label><button class="sc-pri" data-x="close">닫기</button></div></div>`;
+      const sl = m.querySelector(".sc-sl"); if (top) sl.scrollTop = top;
+      const $ = s => m.querySelector(s), an = $(".an"), au = $(".au"), ad = $(".ad"); an.oninput = () => { ad.disabled = !an.value.trim(); };
+      const add = async () => { const n = an.value.trim(); if (!n) return; if (S.malls.some(x => x.name === n)) return say("이미 있는 쇼핑몰 이름입니다.", true);
+        const x = { id: "m" + Date.now().toString(36), name: n, url: au.value.trim(), logo: "" }; const { error } = await saveMall(x); if (error) return say("추가 실패: " + error.message, true);
+        S.malls.push(x); resort(); say(`${n} 추가 완료`); paint(); draw(); sbDraw(); }; ad.onclick = add; an.onkeydown = au.onkeydown = e => { if (e.key === "Enter") add(); };
+      $('[data-x="close"]').onclick = () => m.remove();
+      m.querySelectorAll("[data-k]").forEach(i => i.onchange = async () => { const f = i.files[0]; if (!f) return; const x = S.malls[+i.dataset.k]; try { x.logo = await resize(f); await saveMall(x); say(`${x.name} 로고 저장`); paint(keepScroll()); draw(); sbDraw(); } catch (e) { say("로고 저장 실패: " + (e.message || e), true); } });
+      m.querySelectorAll("[data-rl]").forEach(b => b.onclick = async () => { const x = S.malls[+b.dataset.rl]; x.logo = ""; await saveMall(x); paint(keepScroll()); draw(); sbDraw(); });
+      m.querySelectorAll("[data-u]").forEach(i => i.onchange = async () => { const x = S.malls[+i.dataset.u]; x.url = i.value.trim(); const { error } = await saveMall(x); if (error) return say(error.message, true); say(`${x.name} 주소 저장`); draw(); sbDraw(); });
+      m.querySelectorAll("[data-n]").forEach(i => i.onchange = async () => { const x = S.malls[+i.dataset.n], v = i.value.trim(); if (!v) { i.value = x.name; return; } if (S.malls.some(y => y !== x && y.name === v)) { i.value = x.name; return say("이미 있는 이름입니다.", true); }
+        x.name = v; const { error } = await saveMall(x); if (error) return say(error.message, true); resort(); say("이름 저장"); paint(keepScroll()); draw(); sbDraw(); });
+      m.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { const x = S.malls[+b.dataset.del]; if (!b.dataset.s) { b.dataset.s = 1; b.textContent = "정말 삭제?"; b.classList.add("sure"); setTimeout(() => { if (b.isConnected) { delete b.dataset.s; b.textContent = "삭제"; b.classList.remove("sure"); } }, 3000); return; }
+        const { error } = await sb.from("lookup").delete().eq("ns", NS).eq("k", x.id); if (error) return say("삭제 실패: " + error.message, true);
+        S.malls.splice(S.malls.indexOf(x), 1); if (S.mf === x.id) S.mf = "all"; say(`${x.name} 삭제 (기존 알림은 「기타」로 표시돼요)`); paint(keepScroll()); draw(); sbDraw(); });
+      $("#sc-bulk").onchange = async ev => { const norm = s => s.replace(/\.[^.]+$/, "").replace(/[\s()（）_\-]/g, "").toLowerCase(); let n = 0, miss = [];
         for (const f of ev.target.files) { const nm = norm(f.name), x = S.malls.find(y => norm(y.name) === nm) || S.malls.find(y => nm && (norm(y.name).includes(nm) || nm.includes(norm(y.name)))); if (!x) { miss.push(f.name); continue; } try { x.logo = await resize(f); await saveMall(x); n++; } catch (e) { miss.push(f.name); } }
-        say(`로고 ${n}개 저장${miss.length ? ` · 이름이 맞지 않아 건너뜀: ${miss.join(", ")}` : ""}`, !!miss.length && !n); paint(); draw(); };
+        say(`로고 ${n}개 저장${miss.length ? ` · 이름이 맞지 않아 건너뜀: ${miss.join(", ")}` : ""}`, !!miss.length && !n); paint(keepScroll()); draw(); sbDraw(); };
     };
     paint();
   }
+
+  // ---------- 왼쪽 메뉴 맨 위: 쇼핑몰 바로가기 검색 ----------
+  const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ", cho = t => [...t].map(c => { const k = c.charCodeAt(0) - 44032; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c; }).join("");
+  const sb_ = { sel: 0, list: [], at: 0 };
+  const hl = (n, t) => { const i = t ? n.toLowerCase().indexOf(t.toLowerCase()) : -1; return i < 0 ? H(n) : H(n.slice(0, i)) + "<mark>" + H(n.slice(i, i + t.length)) + "</mark>" + H(n.slice(i + t.length)); };
+  function sbDraw() {
+    const inp = document.getElementById("sc-mqi"), res = document.getElementById("sc-mres"), box = document.getElementById("sc-mq"); if (!inp || !res) return;
+    const t = inp.value.trim(), tl = t.toLowerCase(); box.classList.toggle("has", !!inp.value);
+    if (!box.classList.contains("open")) { res.style.display = "none"; return; }
+    sb_.list = S.malls.filter(x => !t || x.name.toLowerCase().includes(tl) || cho(x.name).includes(t) || (x.url || "").toLowerCase().includes(tl)); if (sb_.sel >= sb_.list.length) sb_.sel = 0;
+    res.style.display = "block";
+    res.innerHTML = sb_.list.length ? `<div class="hint"><span>${t ? sb_.list.length + "개 찾음" : "전체 " + sb_.list.length + "개"}</span><span style="margin-left:auto"><kbd>↑↓</kbd> <kbd>Enter</kbd> 열기</span></div>` + sb_.list.map((x, i) => `<div class="it ${i === sb_.sel ? "sel" : ""}" data-i="${i}">${LG(x)}<span class="nm">${hl(x.name, t)}<small>${x.url ? H(x.url.replace(/^https?:\/\//, "")) : "주소 미등록"}</small></span>${urlOf(x) ? `<button class="go">이동 ↗</button>` : `<button class="go no">주소 등록</button>`}</div>`).join("")
+      : `<div class="empty">「${H(t)}」와 맞는 쇼핑몰이 없어요.<br><a href="#/${ROUTE}" data-sbset>쇼핑몰 설정에서 추가하기</a></div>`;
+  }
+  function sbOpen(x) {
+    if (!x) return; const inp = document.getElementById("sc-mqi"), box = document.getElementById("sc-mq");
+    if (urlOf(x)) window.open(urlOf(x), "_blank", "noopener"); else { S.openSet = true; if (active() && root()) { S.openSet = false; openSettings(); } else location.hash = "#/" + ROUTE; }
+    if (inp) { inp.value = ""; inp.blur(); } if (box) box.classList.remove("open"); sbDraw();
+  }
+  function mountSb() {
+    const f = document.getElementById("sbfind"); if (!f || document.getElementById("sc-mq")) return;
+    f.insertAdjacentHTML("beforebegin", `<div class="sc-mq" id="sc-mq"><div class="bx">🛒<input id="sc-mqi" placeholder="쇼핑몰 바로가기" autocomplete="off"><span class="x">✕</span></div></div><div class="sc-res" id="sc-mres" style="display:none"></div>`);
+    const inp = document.getElementById("sc-mqi"), box = document.getElementById("sc-mq"), res = document.getElementById("sc-mres");
+    const reload = () => { if (Date.now() - sb_.at > 30e3) { sb_.at = Date.now(); loadMalls(true).then(sbDraw).catch(() => {}); } };
+    inp.onfocus = () => { box.classList.add("open"); sb_.sel = 0; sbDraw(); reload(); };
+    inp.oninput = () => { sb_.sel = 0; box.classList.add("open"); sbDraw(); };
+    inp.onkeydown = e => { if (e.key === "ArrowDown") { sb_.sel = Math.min(sb_.list.length - 1, sb_.sel + 1); sbDraw(); e.preventDefault(); } else if (e.key === "ArrowUp") { sb_.sel = Math.max(0, sb_.sel - 1); sbDraw(); e.preventDefault(); } else if (e.key === "Enter") sbOpen(sb_.list[sb_.sel]); else if (e.key === "Escape") { box.classList.remove("open"); inp.blur(); sbDraw(); } };
+    box.querySelector(".x").onclick = () => { inp.value = ""; inp.focus(); sbDraw(); };
+    res.onclick = e => { if (e.target.closest("[data-sbset]")) { e.preventDefault(); S.openSet = true; box.classList.remove("open"); if (active() && root()) { S.openSet = false; openSettings(); } else location.hash = "#/" + ROUTE; sbDraw(); return; } const i = e.target.closest(".it"); if (i) sbOpen(sb_.list[+i.dataset.i]); };
+    document.addEventListener("mousedown", e => { if (!e.target.closest("#sc-mq,#sc-mres") && box.isConnected) { box.classList.remove("open"); sbDraw(); } });
+    if (!S.mallsLoaded) ensureUid().then(u => u && loadMalls()).then(sbDraw).catch(() => {});
+  }
+  let raf = 0; new MutationObserver(() => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; mountSb(); }); }).observe(document.body, { childList: true, subtree: true });
+  mountSb();
 
   // ---------- 알림: 팝업 + 배너 (사이트 어느 화면에서든) ----------
   let dueList = [], watching = false;
@@ -266,7 +330,8 @@ body.sc-hasban{padding-top:46px}
     if (!location.hash.startsWith("#/" + ROUTE)) return base(shell);
     shell(ROUTE, `<div class="ph"><div><h1>스케줄 알리미</h1><div class="sub"><span>정한 시간에 할 일을 알려드려요. 처리완료를 눌러야 알림이 멈추고, 내가 쓴 알림은 나에게만 보여요.</span></div></div></div><div id="sc-root"></div>`);
     const r = root(); r.addEventListener("click", onClick); S.mf = "all";
-    draw(); ensureUid().then(() => refresh()).catch(err => { if (root()) root().innerHTML = `<div class="sc-empty">불러오지 못했습니다: ${H(err.message || err)}</div>`; });
+    draw(); if (S.openSet) { S.openSet = false; setTimeout(() => loadMalls().then(openSettings), 0); }
+    ensureUid().then(() => refresh()).catch(err => { if (root()) root().innerHTML = `<div class="sc-empty">불러오지 못했습니다: ${H(err.message || err)}</div>`; });
   };
   startWatch();
 })();
