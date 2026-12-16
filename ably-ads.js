@@ -2,8 +2,10 @@
 // 업무 유틸리티 > 에이블리 광고 비서
 //  - Claude 비서가 평일 9:30~18:30 매시간 에이블리 판매자센터(my.a-bly.com)를 읽어 Supabase에 기록
 //  - 실주문 ROAS = 광고한 날의 상품 결제금액(취소·반품 제외) ÷ 그 상품 광고비 (최근 N일, 어제까지)
-//  - 조정안(ably_actions): 비서가 제안 → 실장님이 채팅에서 승인하면 비서가 반영 / 직접 반영 후 '반영함' 체크
-// Supabase: ably_settings · ably_campaigns · ably_ad_daily · ably_sales_daily · ably_actions · ably_agent_log
+//  - 조정안(ably_actions): 비서가 제안 → 허브 '승인' 표시 → 비서가 다음 순찰 때 Claude 대화로 한 번 더 확인받고 반영
+//    (직접 바꿨으면 '직접 반영함', 미루면 '보류')
+//  - 비서와 대화(ably_messages): 질문·피드백을 남기면 비서가 다음 근무 때 답을 달아줌
+// Supabase: ably_settings · ably_campaigns · ably_ad_daily · ably_sales_daily · ably_actions · ably_agent_log · ably_messages
 //           뷰 ably_product_roas · ably_daily_summary
 // index.html 에서 sched.js 다음에 <script src="ably-ads.js"></script>
 // =====================================================================
@@ -33,11 +35,14 @@
 .ab-empty{padding:28px;text-align:center;color:var(--mut)}
 .ab-ov{position:fixed;inset:0;z-index:1000;background:rgba(10,12,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px}
 .ab-box{background:var(--card);color:var(--tx);border-radius:14px;padding:20px;width:min(440px,100%);box-shadow:0 20px 60px rgba(0,0,0,.35)}.ab-box h3{margin:0 0 14px}.ab-box label{display:block;margin-bottom:12px;font-size:13px}.ab-box input{width:100%}.ab-box .f{display:flex;gap:8px;justify-content:flex-end}
+.ab-ask{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}.ab-ask textarea{width:100%;min-height:74px;resize:vertical}.ab-ask .f{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ab-ask .f .m{color:var(--mut);font-size:12px;margin-right:auto}
+.ab-msg{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}.ab-msg small{color:var(--mut)}.ab-msg .q{white-space:pre-wrap;margin-top:3px}.ab-msg .a{white-space:pre-wrap;margin-top:6px;padding:8px 10px;border-radius:10px;background:rgba(99,102,241,.08)}.ab-msg .w{margin-top:6px;color:var(--mut);font-size:12px}
+.ab-approve{background:#16a34a!important;color:#fff!important;border-color:#16a34a!important}
 .ab-b{display:inline-block;min-width:15px;padding:0 5px;border-radius:99px;background:#f59e0b;color:#fff;font-size:10px;font-weight:700;text-align:center;line-height:15px}`;
   document.head.append(css);
 
   let cfg = { daily_budget: 70000, target_roas: 800, window_days: 7, min_spend_for_off: 10000 };
-  let prod = [], days = [], acts = [], logs = [], camps = [], tab = "act";
+  let prod = [], days = [], acts = [], logs = [], camps = [], msgs = [], tab = "act";
 
   // 비서와 같은 기준으로 화면에서도 판정 (참고용 — 실제 조정안은 비서가 ably_actions 에 올림)
   const verdict = r => {
@@ -51,16 +56,17 @@
   const roasCls = v => v == null ? "" : Number(v) >= cfg.target_roas ? "ab-good" : Number(v) >= cfg.target_roas * 0.5 ? "ab-mid" : "ab-bad";
 
   async function load() {
-    const [s, p, d, a, l, c] = await Promise.all([
+    const [s, p, d, a, l, c, m] = await Promise.all([
       sb.from("ably_settings").select("*").eq("id", 1).maybeSingle(),
       sb.from("ably_product_roas").select("*").order("spend", { ascending: false }),
       sb.from("ably_daily_summary").select("*").order("d", { ascending: false }).limit(31),
       sb.from("ably_actions").select("*").order("created_at", { ascending: false }).limit(200),
       sb.from("ably_agent_log").select("*").order("at", { ascending: false }).limit(60),
       sb.from("ably_campaigns").select("*").order("is_on", { ascending: false }),
+      sb.from("ably_messages").select("*").order("at", { ascending: false }).limit(100),
     ]);
-    const err = [s, p, d, a, l, c].find(x => x.error); if (err) throw err.error;
-    if (s.data) cfg = s.data; prod = p.data; days = d.data; acts = a.data; logs = l.data; camps = c.data;
+    const err = [s, p, d, a, l, c, m].find(x => x.error); if (err) throw err.error;
+    if (s.data) cfg = s.data; prod = p.data; days = d.data; acts = a.data; logs = l.data; camps = c.data; msgs = m.data;
     pending = acts.filter(x => x.status === "proposed").length; paintBadge();
   }
 
@@ -78,15 +84,17 @@
     </div>`;
   }
 
-  const STATUS = { proposed: "승인 대기", approved: "승인됨", applied: "반영 완료", rejected: "보류·거절" };
+  const STATUS = { proposed: "승인 대기", approved: "승인됨 · 비서 확인 대기", applied: "반영 완료", rejected: "보류·거절" };
   function actList() {
     if (!acts.length) return `<div class="ab-empty">아직 조정안이 없어요. 비서가 첫 근무(평일 9:30)에 올립니다.</div>`;
     return acts.map(x => `<div class="ab-act"><h4>${H(x.title)}<span class="ab-st ${H(x.status)}">${STATUS[x.status] || H(x.status)}</span></h4>
       ${x.reason ? `<p>${H(x.reason)}</p>` : ""}
       <div class="f"><span class="m">${when(x.created_at)} 제안${x.applied_at ? " · " + when(x.applied_at) + " 반영" : ""}</span>
-      ${x.status === "proposed" ? `<button class="btn w" data-a="applied" data-id="${x.id}" title="판매자센터에서 직접 바꿨을 때">직접 반영함</button><button class="btn w" data-a="rejected" data-id="${x.id}">보류</button>` : ""}
+      ${x.status === "proposed" ? `<button class="btn ab-approve" data-a="approved" data-id="${x.id}" title="비서가 다음 순찰 때 Claude 대화로 한 번 확인받고 반영해요">승인</button><button class="btn w" data-a="applied" data-id="${x.id}" title="판매자센터에서 직접 바꿨을 때">직접 반영함</button><button class="btn w" data-a="rejected" data-id="${x.id}">보류</button>` : ""}
+      ${x.status === "approved" ? `<button class="btn w" data-a="proposed" data-id="${x.id}">승인 취소</button>` : ""}
+      <button class="btn w" data-ask="${x.id}" title="이 조정안에 대해 비서에게 질문·피드백">💬 물어보기</button>
       ${x.status === "rejected" ? `<button class="btn w" data-a="proposed" data-id="${x.id}">다시 검토</button>` : ""}</div></div>`).join("")
-      + `<div class="ab-empty" style="padding:14px">비서에게 반영을 맡기려면 알림이 온 Claude 대화에서 "승인"이라고 답해 주세요. 광고비가 바뀌는 일이라 대화 승인 없이는 비서가 바꾸지 않아요.</div>`;
+      + `<div class="ab-empty" style="padding:14px">'승인'을 누르면 비서가 다음 순찰(매시 30분) 때 승인된 건을 모아 Claude 대화로 한 번 확인을 요청해요. 거기서 "응"이라고 답하시면 한꺼번에 반영합니다. 광고비·고객 화면이 바뀌는 일이라 대화 확인 없이는 바꾸지 않아요.</div>`;
   }
 
   function prodTable() {
@@ -107,17 +115,36 @@
 
   const logList = () => logs.length ? logs.map(x => `<div class="ab-log"><small>${when(x.at)} · ${H({ morning: "출근 보고", hourly: "순찰", closing: "마감 보고", apply: "반영" }[x.run_type] || x.run_type)}</small><div>${H(x.summary)}</div></div>`).join("") : `<div class="ab-empty">업무일지가 비어 있어요.</div>`;
 
-  const TABS = [["act", "조정안"], ["prod", "상품별 ROAS"], ["day", "일자별"], ["log", "업무일지"]];
+  function chat() {
+    const opts = acts.filter(x => x.status !== "applied").map(x => `<option value="${x.id}" ${String(x.id) === String(askFor) ? "selected" : ""}>#${x.id} ${H(short(x.title))}</option>`).join("");
+    return `<div class="ab-ask"><textarea id="ab-q" placeholder="비서에게 질문이나 피드백을 남겨 주세요. 예) 시뮬러 예산 줄인 뒤 효율 어때? / 상품명은 이모지를 빼고 써줘">${H(draft)}</textarea>
+      <div class="f"><span class="m">비서가 다음 근무(평일 9:30~18:30 매시 30분) 때 읽고 답을 달아요. 여기 적은 내용만으로는 광고·상품을 바꾸지 않아요.</span>
+      <select id="ab-qa"><option value="">관련 조정안 없음</option>${opts}</select><button class="btn" id="ab-send">보내기</button></div></div>`
+      + (msgs.length ? msgs.map(x => `<div class="ab-msg"><small>${when(x.at)} · ${H((x.author || "").split("@")[0])}${x.action_id ? ` · 조정안 #${x.action_id}` : ""}</small><div class="q">${H(x.body)}</div>${x.answer ? `<div class="a"><small>🤖 비서 · ${when(x.answered_at)}</small><br>${H(x.answer)}</div>` : `<div class="w">답변 대기 중</div>`}</div>`).join("") : `<div class="ab-empty">아직 보낸 메시지가 없어요.</div>`);
+  }
+  let askFor = "", draft = "";
+
+  const TABS = [["act", "조정안"], ["chat", "비서와 대화"], ["prod", "상품별 ROAS"], ["day", "일자별"], ["log", "업무일지"]];
   function draw() {
     const root = document.getElementById("ab-root"); if (!root) return;
     const last = logs[0];
     document.getElementById("ab-info").innerHTML = `<span>목표 실주문 ROAS ${pct(cfg.target_roas)} (결제금액 기준)</span><span>일예산 ${won(cfg.daily_budget)}원</span><span>최근 ${cfg.window_days}일 · 어제까지</span><span>비서 마지막 근무 ${last ? when(last.at) : "아직 없음"}</span>`;
-    root.innerHTML = kpis() + `<div class="card p0"><div class="toolbar"><div class="ab-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${l}${k === "act" && pending ? ` <span class="ab-b">${pending}</span>` : ""}</button>`).join("")}</div></div>
-      <div class="wrap">${tab === "act" ? actList() : tab === "prod" ? prodTable() : tab === "day" ? dayTable() : logList()}</div></div>`;
+    root.innerHTML = kpis() + `<div class="card p0"><div class="toolbar"><div class="ab-tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${l}${k === "act" && pending ? ` <span class="ab-b">${pending}</span>` : ""}${k === "chat" && waiting() ? ` <span class="ab-b" style="background:#6366f1">${waiting()}</span>` : ""}</button>`).join("")}</div></div>
+      <div class="wrap">${tab === "act" ? actList() : tab === "chat" ? chat() : tab === "prod" ? prodTable() : tab === "day" ? dayTable() : logList()}</div></div>`;
   }
+  const waiting = () => msgs.filter(x => !x.answer).length;
 
   async function onClick(e) {
     const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; return draw(); }
+    const ak = e.target.closest("[data-ask]"); if (ak) { askFor = ak.dataset.ask; tab = "chat"; draw(); const q = document.getElementById("ab-q"); if (q) q.focus(); return; }
+    if (e.target.closest("#ab-send")) {
+      const q = document.getElementById("ab-q"), body = q.value.trim(), aid = document.getElementById("ab-qa").value;
+      if (!body) return say("내용을 적어 주세요.", true);
+      e.target.disabled = true;
+      const { error } = await sb.from("ably_messages").insert({ body, action_id: aid ? Number(aid) : null });
+      if (error) { e.target.disabled = false; draft = body; return say(error.message, true); }
+      draft = ""; askFor = ""; say("비서에게 보냈어요. 다음 근무 때 답을 달아요."); await load(); return draw();
+    }
     const b = e.target.closest("[data-a]"); if (!b) return;
     b.disabled = true;
     const st = b.dataset.a, patch = { status: st, decided_at: new Date().toISOString() };
@@ -160,6 +187,7 @@
     shell(ROUTE, `<div class="ph"><div><h1>에이블리 광고 비서</h1><div class="sub" id="ab-info"><span>불러오는 중...</span></div></div>
       <div class="act"><button class="btn w" id="ab-re">↻ 새로고침</button><button class="btn w" id="ab-cfg">⚙ 설정</button></div></div><div id="ab-root"><div class="card mut">불러오는 중...</div></div>`);
     document.getElementById("ab-root").addEventListener("click", onClick);
+    document.getElementById("ab-root").addEventListener("input", e => { if (e.target.id === "ab-q") draft = e.target.value; if (e.target.id === "ab-qa") askFor = e.target.value; });
     document.getElementById("ab-cfg").onclick = openSettings;
     document.getElementById("ab-re").onclick = () => load().then(draw).catch(e => say(e.message, true));
     load().then(draw).catch(e => { const r = document.getElementById("ab-root"); if (r) r.innerHTML = `<div class="ab-empty">불러오지 못했어요: ${H(e.message || e)}</div>`; });
