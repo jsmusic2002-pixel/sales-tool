@@ -12,6 +12,11 @@
   const pad = n => String(n).padStart(2, "0");
   const H = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const say = (m, bad) => { try { toast(m, bad); setTimeout(() => toast(""), 2600); } catch (e) {} };
+  const SNZ = 3 * 3600e3, SK = "sched.snooze";   // 팝업 재알림 간격: 3시간
+  const snzGet = () => { try { return JSON.parse(localStorage.getItem(SK)) || { t: 0, ids: [] }; } catch (e) { return { t: 0, ids: [] }; } };
+  const snzSet = () => { try { localStorage.setItem(SK, JSON.stringify({ t: Date.now() + SNZ, ids: dueList.map(i => String(i.id)) })); } catch (e) {} };
+  const snzClear = () => { try { localStorage.removeItem(SK); } catch (e) {} };
+  const popNow = () => { const z = snzGet(); return Date.now() > z.t || dueList.some(i => !z.ids.includes(String(i.id))); };   // 3시간 지났거나, 새로 알림이 생긴 경우
   const ago = t => { const m = Math.max(1, Math.round((Date.now() - new Date(t)) / 6e4)); return m < 60 ? m + "분" : m < 1440 ? Math.floor(m / 60) + "시간 " + (m % 60) + "분" : Math.floor(m / 1440) + "일"; };
   const dstr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const fmt = d => `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -286,22 +291,22 @@ body.sc-hasban{padding-top:46px}
   function paintDue() {
     let b = document.getElementById("sc-ban"); const n = dueList.length;
     document.querySelectorAll('a[href="#/' + ROUTE + '"] .r').forEach(e => { e.innerHTML = n ? `<span class="sc-bd late" style="background:#dc2626;color:#fff">${n}</span>` : ""; });
-    if (!n) { if (b) b.remove(); document.body.classList.remove("sc-hasban"); closePop(); S.snooze = 0; return; }
+    if (!n) { if (b) b.remove(); document.body.classList.remove("sc-hasban"); closePop(); snzClear(); return; }
     if (!b) { b = document.createElement("div"); b.id = "sc-ban"; b.className = "sc-ban"; document.body.appendChild(b); }
     document.body.classList.add("sc-hasban");
     b.innerHTML = `<b>🔔 처리하지 않은 알림 ${n}건</b>${dueList.slice(0, 2).map(i => `<span style="display:inline-flex;gap:6px;align-items:center">${MB(mallOf(i.mall))} ${H(i.title)}</span>`).join("")}${n > 2 ? `<span>외 ${n - 2}건</span>` : ""}<span style="margin-left:auto;display:flex;gap:8px">${active() ? "" : `<a class="sc-btn" href="#/${ROUTE}">스케줄 알리미로 이동</a>`}<button class="sc-btn" data-b="pop">알림 보기</button></span>`;
     b.querySelector('[data-b="pop"]').onclick = () => showPop(true);
-    if (Date.now() > S.snooze && !document.getElementById("sc-pop")) showPop(false);
+    if (popNow() && !document.getElementById("sc-pop")) showPop(false);
   }
   const closePop = () => { const p = document.getElementById("sc-pop"); if (p) p.remove(); };
   async function showPop() {
     if (!dueList.length) return; await loadMalls().catch(() => {}); closePop();
     const m = modal(`<div class="sc-pop"><div class="h">🔔 처리하지 않은 알림 ${dueList.length}건</div>${dueList.map(i => { const mm = mallOf(i.mall); return `<div class="it">${MB(mm)}<div class="m"><div class="t">${H(i.title)}</div><div style="font-size:12.5px;color:var(--mut,#6b7280)">${fmt(new Date(i.at))} · ${ago(i.at)} 지남</div></div>${GO(mm)}<button class="sc-btn ok" data-d="${i.id}">✓ 처리완료</button></div>`; }).join("")}
-      <div class="f"><span class="m">확인을 눌러도 처리완료 전까지 5분마다 다시 알려드려요</span><button class="sc-btn" data-p="ok">확인</button><a class="sc-pri" href="#/${ROUTE}" data-p="go" style="text-decoration:none">알리미로 이동</a></div></div>`, "sc-pop");
+      <div class="f"><span class="m">확인을 눌러도 처리완료 전까지 3시간마다 다시 알려드려요</span><button class="sc-btn" data-p="ok">확인</button><a class="sc-pri" href="#/${ROUTE}" data-p="go" style="text-decoration:none">알리미로 이동</a></div></div>`, "sc-pop");
     m.id = "sc-pop"; m.style.zIndex = 400;
-    const snooze = () => { S.snooze = Date.now() + 5 * 60e3; m.remove(); };
+    const snooze = () => { snzSet(); m.remove(); };
     m.querySelector('[data-p="ok"]').onclick = snooze; m.querySelector('[data-p="go"]').onclick = snooze;
-    m.addEventListener("click", e => { if (e.target === m) S.snooze = Date.now() + 5 * 60e3; });
+    m.addEventListener("click", e => { if (e.target === m) snzSet(); });
     m.querySelectorAll("[data-d]").forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.from("sched_items").update({ done: true, done_at: new Date().toISOString() }).eq("id", b.dataset.d); if (error) { b.disabled = false; return say(error.message, true); } if (S.loaded) { const it = S.items.find(x => String(x.id) === b.dataset.d); if (it) it.done = true; if (root()) draw(); } await due(); if (dueList.length) showPop(); });
   }
   function startWatch() {
