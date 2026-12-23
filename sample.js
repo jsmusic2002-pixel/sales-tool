@@ -3,6 +3,7 @@
 //  - 신규 진행 예정 상품의 샘플 일정·내용을 한눈에. 전 직원 공통 목록 (테이블 sample_items)
 //  - 보기: 일정순 목록(기본) / 단계 보드 / 표(바로 수정).   단계 목록은 ⚙ 에서 수정 (lookup ns "sample/stages", 마지막 단계 = 완료)
 //  - 담당자 여러 명 · 캡처 이미지 Ctrl+V 붙여넣기 (저장소 sample-files, 자동 축소)
+//  - 재요청: 입고완료 후 같은 상품을 다시 요청하면 2차·3차…로 쌓이고, 이전 차수는 이력으로 보관 (사유: 보완/추가/색상·사양/불량/KC인증용/기타)
 //  - 일정·단계·담당자가 바뀌면 담당자에게 알림 (테이블 sample_notes) + 도착 3일 전/당일/지연 알림. 팝업은 3시간마다 한 번.
 // index.html 의 sched.js 아래에 <script src="sample.js"></script>
 // =====================================================================
@@ -17,7 +18,7 @@
   const md = s => s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)}(${"일월화수목금토"[new Date(s + "T00:00").getDay()]})` : "미정";
   const mdS = s => s ? `${+s.slice(5, 7)}/${+s.slice(8, 10)}` : "미정";
   const addD = (s, n) => { const d = new Date((s || dstr(new Date())) + "T00:00"); d.setDate(d.getDate() + n); return dstr(d); };
-  const S = { uid: null, me: "", users: [], items: [], stages: ["입고전", "입고완료"], loaded: false, view: localStorage.getItem(VK) || "A", f: "act", q: "", urls: new Map(), notes: [] };
+  const S = { uid: null, me: "", users: [], items: [], stages: ["입고전", "입고완료"], loaded: false, view: localStorage.getItem(VK) || "A", f: "act", q: "", urls: new Map(), notes: [], open: {} };
   const last = () => S.stages[S.stages.length - 1], isDone = i => i.stage === last();
   const nm = id => (S.users.find(u => u.id === id) || { name: "(알 수 없음)" }).name;
   const root = () => document.getElementById("sp-root"), active = () => location.hash.startsWith("#/" + ROUTE);
@@ -37,8 +38,16 @@
 .sp-st{display:inline-block;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}.sp-st.f{background:#fef3c7;color:#92400e}.sp-st.m{background:#dbeafe;color:#1e40af}.sp-st.l{background:#dcfce7;color:#166534}
 .sp-dd{font-weight:800;min-width:62px;text-align:center;border-radius:8px;padding:3px 6px;font-size:13px;display:inline-block;white-space:nowrap}.sp-dd.late{background:#fee2e2;color:#dc2626}.sp-dd.soon{background:#fef3c7;color:#b45309}.sp-dd.ok{background:#f3f4f6;color:#374151}.sp-dd.dn{background:#dcfce7;color:#16a34a}
 .sp-grp{margin:16px 0 7px;font-weight:800;display:flex;gap:8px;align-items:baseline}.sp-grp small{color:var(--mut,#6b7280);font-weight:500}
-.sp-row{display:flex;align-items:center;gap:12px;background:var(--card,#fff);border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:10px 14px;margin-bottom:7px;cursor:pointer}.sp-row:hover{border-color:var(--pri,#4f46e5)}
-.sp-row .n{flex:1;min-width:0;font-weight:700}.sp-row .n small{display:block;color:var(--mut,#6b7280);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-lh,.sp-row{display:grid;grid-template-columns:minmax(230px,1fr) 92px 170px 175px 150px;gap:12px;align-items:center}
+.sp-lh{padding:6px 14px;font-size:12px;font-weight:700;color:var(--mut,#6b7280);border-bottom:1px solid var(--line,#e5e7eb);margin-bottom:6px}
+.sp-itm{background:var(--card,#fff);border:1px solid var(--line,#e5e7eb);border-radius:12px;margin-bottom:6px;overflow:hidden}.sp-itm:hover{border-color:var(--pri,#4f46e5)}.sp-itm.sky,.sp-cd.sky{background:#e0f2fe;border-color:#bae6fd;color:#16181d}.sp-tb tr.sky td{background:#e0f2fe;color:#16181d}
+.sp-row{padding:8px 14px;cursor:pointer}.sp-pn{display:flex;gap:10px;align-items:center;min-width:0}.sp-im2{width:46px;height:46px;border-radius:8px;flex:none;background:#e5e7eb center/cover;display:grid;place-items:center;font-size:20px;border:1px solid rgba(0,0,0,.1)}
+.sp-row .n{min-width:0;font-weight:700}.sp-row .n b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sp-row .n small{display:block;color:var(--mut,#6b7280);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sp-row .n small a{color:var(--pri,#4f46e5)}.sp-act{display:flex;gap:4px;justify-content:flex-end}
+.sp-rd{display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;font-size:11px;font-weight:800;padding:1px 7px;margin-left:6px}.sp-btn.w{border-color:#f59e0b;color:#b45309;background:#fffbeb}
+.sp-hist{border-top:1px dashed var(--line,#e5e7eb);padding:8px 14px 10px 70px;background:rgba(0,0,0,.03);font-size:13px}.sp-hist div{display:grid;grid-template-columns:44px 1fr 92px 128px;gap:10px;padding:3px 0}.sp-hist b{color:var(--pri,#4f46e5)}
+.sp-rh{margin:6px 0 4px 6px;padding-left:16px;border-left:2px solid #c7d2fe}.sp-rh>div{background:var(--bg,#f9fafb);border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px}.sp-rh h5{margin:0 0 2px;font-size:13px}.sp-rh .th{display:flex;gap:4px;margin-top:5px}.sp-rh .th i{width:40px;height:40px;border-radius:6px;background:#e5e7eb center/cover;cursor:zoom-in}
+.sp-rs{display:flex;gap:6px;flex-wrap:wrap}.sp-rs button{border:1px solid var(--line,#e5e7eb);background:var(--card,#fff);border-radius:99px;padding:4px 12px;font-size:13px;font-family:inherit;color:var(--tx,#16181d)}.sp-rs button.on{background:var(--pri,#4f46e5);border-color:var(--pri,#4f46e5);color:#fff;font-weight:700}
+@media(max-width:860px){.sp-lh{display:none}.sp-row{grid-template-columns:1fr 1fr}}
 .sp-who{display:inline-flex;align-items:center;gap:4px;font-size:13px;min-width:70px;flex-wrap:wrap}.sp-av{width:22px;height:22px;border-radius:50%;background:var(--pri2,#eef0ff);color:var(--pri,#4f46e5);font-size:11px;font-weight:800;display:inline-grid;place-items:center;flex:none}
 .sp-date{color:var(--mut,#6b7280);font-size:13px;min-width:78px;text-align:right}.sp-chg{background:#fff7ed;color:#c2410c;border-radius:6px;font-size:11px;font-weight:700;padding:1px 6px;margin-left:6px}
 .sp-th{display:flex;gap:3px}.sp-th i{width:34px;height:34px;border-radius:6px;background:#eee center/cover;border:1px solid var(--line,#e5e7eb);display:block}.sp-th em{font-style:normal;font-size:12px;color:var(--mut,#6b7280);align-self:center}
@@ -72,7 +81,7 @@
     const { data, error } = await sb.from("sample_items").select("*").order("eta", { ascending: true, nullsFirst: false }); if (error) throw error;
     S.items = data || []; S.loaded = true;
     const { data: nn } = await sb.from("sample_notes").select("*").order("created_at", { ascending: false }).limit(40); S.notes = nn || [];
-    signed(S.items.flatMap(i => (i.files || []).slice(0, 3).map(f => f.path)));
+    signed(S.items.flatMap(i => [...(i.files || []).slice(0, 3), ...(i.rounds || []).map(r => (r.files || [])[0])].filter(Boolean).map(f => f.path)));
   }
   async function signed(paths) {
     const need = paths.filter(p => { const c = S.urls.get(p); return !c || c.exp < Date.now(); }); if (!need.length) return;
@@ -126,18 +135,22 @@
     const q = S.q.trim().toLowerCase();
     return S.items.filter(i => (S.f === "all" || (S.f === "act" && !isDone(i)) || (S.f === "me" && (i.owners || []).includes(S.uid) && !isDone(i)) || (S.f === "wk" && !isDone(i) && i.eta && dd(i.eta) >= 0 && dd(i.eta) <= 7) || (S.f === "late" && !isDone(i) && i.eta && dd(i.eta) < 0) || (S.f === "done" && isDone(i))) && (!q || (i.name + " " + (i.memo || "") + " " + (i.owners || []).map(nm).join(" ")).toLowerCase().includes(q)));
   }
+  const isSky = i => !/^(스플리|모락)/.test((i.name || "").trim());   // 스플리·모락으로 시작하지 않는 상품은 하늘색 행
+  const rdb = i => (i.round || 1) > 1 ? `<span class="sp-rd">${i.round}차 재요청</span>` : "";
+  const img0 = i => { const f = (i.files || [])[0] || (i.rounds || []).slice().reverse().map(r => (r.files || [])[0]).find(Boolean); return f ? `<span class="sp-im2" style="background-image:url('${H(urlFor(f.path))}')"></span>` : `<span class="sp-im2">🧪</span>`; };
+  const histRows = i => [{ k: i.round || 1, why: i.why, memo: i.memo, stage: i.stage, eta: i.eta, d: i.req_at }, ...(i.rounds || []).slice().reverse()].map(r => `<div><b>${r.k}차</b><span>${H(r.why || "")}${r.memo ? " — " + H(r.memo) : ""}</span><span>요청 ${mdS(r.d || r.req_at)}</span><span>${H(r.stage)} · ${mdS(r.eta)}</span></div>`).join("");
   function vA(L) {
     const gs = [["지연", i => !isDone(i) && i.eta && dd(i.eta) < 0], ["오늘", i => !isDone(i) && i.eta && dd(i.eta) === 0], ["이번 주", i => !isDone(i) && i.eta && dd(i.eta) > 0 && dd(i.eta) <= 7], ["그 이후", i => !isDone(i) && i.eta && dd(i.eta) > 7], ["일정 미정", i => !isDone(i) && !i.eta], ["완료", isDone]];
-    const out = gs.map(([t, f]) => { const a = L.filter(f).sort((p, q) => (p.eta || "9") > (q.eta || "9") ? 1 : -1); return a.length ? `<div class="sp-grp">${t}<small>${a.length}건</small></div>` + a.map(i => `<div class="sp-row" data-a="open" data-id="${i.id}">${ddb(i)}<div class="n">${H(i.name)}${recent(i)}${i.memo ? `<small>${H(i.memo)}</small>` : ""}</div>${thumbs(i)}<span class="sp-st ${stCls(i.stage)}">${H(i.stage)}</span>${who(i)}<span class="sp-date">${md(i.eta)}</span>${isDone(i) ? "" : `${nextBtn(i)}<button class="sp-btn s" data-a="plus" data-id="${i.id}">+1일</button>`}</div>`).join("") : ""; }).join("");
-    return out || `<div class="sp-empty">해당하는 샘플이 없어요</div>`;
+    const out = gs.map(([t, f]) => { const a = L.filter(f).sort((p, q) => (p.eta || "9") > (q.eta || "9") ? 1 : -1); return a.length ? `<div class="sp-grp">${t}<small>${a.length}건</small></div>` + a.map(i => `<div class="sp-itm ${isSky(i) ? "sky" : ""}"><div class="sp-row" data-a="open" data-id="${i.id}"><div class="sp-pn">${img0(i)}<div class="n"><b>${H(i.name)}${rdb(i)}${recent(i)}</b><small>${(i.round || 1) > 1 ? H(i.why) + (i.memo ? " · " : "") : ""}${H(i.memo || "")}${(i.rounds || []).length ? ` ${i.memo || (i.round || 1) > 1 ? "· " : ""}<a href="#" data-a="hist" data-id="${i.id}">${S.open[i.id] ? "▾" : "▸"} 이력 ${(i.rounds || []).length + 1}건</a>` : ""}</small></div></div><div><span class="sp-st ${stCls(i.stage)}">${H(i.stage)}</span></div>${who(i)}<div class="sp-dt">${ddb(i)} <span class="sp-date">${md(i.eta)}</span></div><div class="sp-act">${isDone(i) ? `<button class="sp-btn s w" data-a="re" data-id="${i.id}">↻ 재요청</button>` : `${nextBtn(i)}<button class="sp-btn s" data-a="plus" data-id="${i.id}">+1일</button>`}</div></div>${S.open[i.id] ? `<div class="sp-hist">${histRows(i)}</div>` : ""}</div>`).join("") : ""; }).join("");
+    return out ? `<div class="sp-lh"><span>이미지 · 상품명</span><span>상태</span><span>담당자</span><span>도착 예정</span><span></span></div>` + out : `<div class="sp-empty">해당하는 샘플이 없어요</div>`;
   }
   function vB(L) {
     const known = new Set(S.stages), cols = [...S.stages, ...(L.some(i => !known.has(i.stage)) ? ["기타"] : [])];
     return `<div class="sp-board">${cols.map((s, k) => { const a = L.filter(i => s === "기타" ? !known.has(i.stage) : i.stage === s).sort((p, q) => (p.eta || "9") > (q.eta || "9") ? 1 : -1);
-      return `<div class="sp-col"><h3>${H(s)}<span>${a.length}</span></h3>${a.map(i => `<div class="sp-cd"><b data-a="open" data-id="${i.id}">${H(i.name)}${recent(i)}</b>${thumbs(i)}<div class="m">${ddb(i)}<span>${md(i.eta)}</span></div><div class="m">${who(i)}</div>${i.memo ? `<div style="font-size:12px;margin-top:6px">${H(i.memo)}</div>` : ""}<div class="mv"><button class="sp-btn s" ${k < 1 || s === "기타" ? "disabled" : ""} data-a="mv" data-d="-1" data-id="${i.id}">◀</button><button class="sp-btn s" ${k >= S.stages.length - 1 || s === "기타" ? "disabled" : ""} data-a="mv" data-d="1" data-id="${i.id}">▶</button></div></div>`).join("")}</div>`; }).join("")}</div>`;
+      return `<div class="sp-col"><h3>${H(s)}<span>${a.length}</span></h3>${a.map(i => `<div class="sp-cd ${isSky(i) ? "sky" : ""}"><b data-a="open" data-id="${i.id}">${H(i.name)}${rdb(i)}${recent(i)}</b>${thumbs(i)}<div class="m">${ddb(i)}<span>${md(i.eta)}</span></div><div class="m">${who(i)}</div>${i.memo ? `<div style="font-size:12px;margin-top:6px">${H(i.memo)}</div>` : ""}<div class="mv"><button class="sp-btn s" ${k < 1 || s === "기타" ? "disabled" : ""} data-a="mv" data-d="-1" data-id="${i.id}">◀</button><button class="sp-btn s" ${k >= S.stages.length - 1 || s === "기타" ? "disabled" : ""} data-a="mv" data-d="1" data-id="${i.id}">▶</button></div></div>`).join("")}</div>`; }).join("")}</div>`;
   }
   function vC(L) {
-    return `<table class="sp-tb"><tr><th>상품명</th><th style="width:150px">담당자</th><th style="width:120px">단계</th><th style="width:150px">도착 예정일</th><th style="width:84px">남은 일</th><th>메모</th></tr>` + L.sort((p, q) => (p.eta || "9") > (q.eta || "9") ? 1 : -1).map(i => `<tr><td><b style="cursor:pointer" data-a="open" data-id="${i.id}">${H(i.name)}</b>${recent(i)}</td><td data-a="open" data-id="${i.id}" style="cursor:pointer">${who(i)}</td><td><select data-c="stage" data-id="${i.id}">${(S.stages.includes(i.stage) ? S.stages : [...S.stages, i.stage]).map(s => `<option ${s === i.stage ? "selected" : ""}>${H(s)}</option>`).join("")}</select></td><td><input type="date" data-c="eta" data-id="${i.id}" value="${H(i.eta || "")}"></td><td>${ddb(i)}</td><td><input data-c="memo" data-id="${i.id}" value="${H(i.memo || "")}" placeholder="메모"></td></tr>`).join("") + `</table>`;
+    return `<table class="sp-tb"><tr><th>상품명</th><th style="width:150px">담당자</th><th style="width:120px">단계</th><th style="width:150px">도착 예정일</th><th style="width:84px">남은 일</th><th>메모</th></tr>` + L.sort((p, q) => (p.eta || "9") > (q.eta || "9") ? 1 : -1).map(i => `<tr class="${isSky(i) ? "sky" : ""}"><td><b style="cursor:pointer" data-a="open" data-id="${i.id}">${H(i.name)}</b>${rdb(i)}${recent(i)}</td><td data-a="open" data-id="${i.id}" style="cursor:pointer">${who(i)}</td><td><select data-c="stage" data-id="${i.id}">${(S.stages.includes(i.stage) ? S.stages : [...S.stages, i.stage]).map(s => `<option ${s === i.stage ? "selected" : ""}>${H(s)}</option>`).join("")}</select></td><td><input type="date" data-c="eta" data-id="${i.id}" value="${H(i.eta || "")}"></td><td>${ddb(i)}</td><td><input data-c="memo" data-id="${i.id}" value="${H(i.memo || "")}" placeholder="메모"></td></tr>`).join("") + `</table>`;
   }
   function draw() {
     const r = root(); if (!r) return; if (!S.loaded) { r.innerHTML = `<div class="sp-empty">불러오는 중...</div>`; return; }
@@ -159,16 +172,17 @@
     const it = id ? S.items.find(x => x.id === id) : null; if (id && !it) return;
     const cur = { name: it ? it.name : "", stage: it ? it.stage : S.stages[0], eta: it ? it.eta || "" : "", owners: it ? [...it.owners] : [S.uid].filter(Boolean), memo: it ? it.memo : "" };
     let keep = it ? [...(it.files || [])] : [], pend = [];
-    signed(keep.map(f => f.path));
-    const m = modal(`<h2>${it ? "샘플 수정" : "샘플 추가"}</h2>
+    signed([...keep, ...(it ? (it.rounds || []).flatMap(r => r.files || []) : [])].map(f => f.path));
+    const m = modal(`<h2>${it ? "샘플 수정" : "샘플 추가"}${it && (it.round || 1) > 1 ? ` <span class="sp-rd">${it.round}차 · ${H(it.why)}</span>` : ""}</h2>
       <div class="sp-f"><label>상품명</label><input class="nm" value="${H(cur.name)}" placeholder="예) 무선 핸디 청소기 H3"></div>
       <div class="sp-f"><label>담당자 (여러 명 선택 가능)</label><div class="sp-own">${S.users.map(u => `<button type="button" data-o="${u.id}" class="${cur.owners.includes(u.id) ? "on" : ""}">${H(u.name)}</button>`).join("")}</div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="sp-f"><label>단계</label><select class="stg">${(S.stages.includes(cur.stage) ? S.stages : [...S.stages, cur.stage]).map(s => `<option ${s === cur.stage ? "selected" : ""}>${H(s)}</option>`).join("")}</select></div>
       <div class="sp-f"><label>도착(입고) 예정일</label><input type="date" class="eta" value="${H(cur.eta)}"></div></div>
       <div class="sp-f"><label>메모 · 내용</label><textarea class="mm" rows="3" placeholder="샘플 관련 내용을 적어주세요">${H(cur.memo)}</textarea></div>
       <div class="sp-f"><label>이미지 (캡처 후 Ctrl+V 로 바로 붙여넣기)</label><div class="sp-drop">여기를 누른 뒤 <b>Ctrl+V</b> · 이미지를 끌어다 놓기 · <a href="#" class="pk">파일 선택</a><input type="file" accept="image/*" multiple hidden class="fi"></div><div class="sp-imgs"></div></div>
+      ${it && (it.rounds || []).length ? `<div class="sp-f"><label>이전 차수 이력 (보관만 되고 수정되지 않아요)</label><div class="sp-rh">${it.rounds.slice().reverse().map(r => `<div><h5>${r.k}차 · ${H(r.why || "")} <span style="font-weight:400;color:var(--mut,#6b7280)">요청 ${mdS(r.req_at || r.d)} · ${H(r.stage)} ${mdS(r.eta)}</span></h5>${r.memo ? H(r.memo) : ""}${(r.files || []).length ? `<div class="th">${r.files.map(f => `<i data-zl="${H(f.path)}" style="background-image:url('${H(urlFor(f.path))}')"></i>`).join("")}</div>` : ""}</div>`).join("")}</div></div>` : ""}
       ${it && (it.log || []).length ? `<div class="sp-log"><b>변경 이력</b><br>${it.log.map(H).join("<br>")}</div>` : ""}
-      <div class="sp-ft">${it ? `<button class="sp-btn d l" data-x="del">삭제</button>` : ""}<button class="sp-btn" data-x="no">닫기</button><button class="sp-btn p" data-x="ok">저장${it ? "" : " · 담당자에게 알림"}</button></div>`);
+      <div class="sp-ft">${it ? `<button class="sp-btn d l" data-x="del">삭제</button>` : ""}${it && it.stage === last() ? `<button class="sp-btn w" data-x="re">↻ 재요청</button>` : ""}<button class="sp-btn" data-x="no">닫기</button><button class="sp-btn p" data-x="ok">저장${it ? "" : " · 담당자에게 알림"}</button></div>`);
     const $ = s => m.querySelector(s), im = $(".sp-imgs"), dp = $(".sp-drop"), fi = $(".fi"), sv = $('[data-x="ok"]');
     const list = () => { im.innerHTML = keep.map((f, k) => `<div class="sp-im" data-z="${H(f.path)}" style="background-image:url('${H(urlFor(f.path))}')"><button data-k="${k}">✕</button></div>`).join("") + pend.map((p, k) => `<div class="sp-im" data-zu="${H(p.prev)}" style="background-image:url('${p.prev}')"><button data-p="${k}">✕</button></div>`).join("");
       im.querySelectorAll("button").forEach(b => b.onclick = e => { e.stopPropagation(); if (b.dataset.k != null) keep.splice(+b.dataset.k, 1); else { const p = pend.splice(+b.dataset.p, 1)[0]; URL.revokeObjectURL(p.prev); } list(); });
@@ -181,8 +195,10 @@
     $(".pk").onclick = e => { e.preventDefault(); fi.click(); }; fi.onchange = () => { add(fi.files); fi.value = ""; };
     m.querySelectorAll("[data-o]").forEach(b => b.onclick = () => { const o = b.dataset.o, k = cur.owners.indexOf(o); k < 0 ? cur.owners.push(o) : cur.owners.splice(k, 1); b.classList.toggle("on", k < 0); });
     $('[data-x="no"]').onclick = () => m.remove();
+    const reb = $('[data-x="re"]'); if (reb) reb.onclick = () => { m.remove(); openRe(it.id); };
+    m.querySelectorAll("[data-zl]").forEach(d => d.onclick = () => lightbox(urlFor(d.dataset.zl)));
     const del = $('[data-x="del"]'); if (del) del.onclick = async () => { if (del.dataset.s !== "1") { del.dataset.s = "1"; del.textContent = "정말 삭제"; return; }
-      const { error } = await sb.from("sample_items").delete().eq("id", it.id); if (error) return say(error.message, true); const ps = (it.files || []).map(f => f.path); if (ps.length) await sb.storage.from(BK).remove(ps); m.remove(); say("삭제했어요"); refresh(); };
+      const { error } = await sb.from("sample_items").delete().eq("id", it.id); if (error) return say(error.message, true); const ps = [...(it.files || []), ...(it.rounds || []).flatMap(r => r.files || [])].map(f => f.path); if (ps.length) await sb.storage.from(BK).remove(ps); m.remove(); say("삭제했어요"); refresh(); };
     sv.onclick = async () => {
       const name = $(".nm").value.trim(); if (!name) { $(".nm").focus(); return say("상품명을 입력해 주세요", true); }
       sv.disabled = true; sv.textContent = "저장 중...";
@@ -194,6 +210,39 @@
         if (it) { const gone = (it.files || []).filter(f => !keep.some(k => k.path === f.path)).map(f => f.path); if (gone.length) await sb.storage.from(BK).remove(gone); }
         pend.forEach(p => URL.revokeObjectURL(p.prev)); document.removeEventListener("paste", onPaste); m.remove(); say(ok ? (neu.owners.some(o => o !== S.uid) ? "저장했어요 · 담당자에게 알림이 전달됩니다" : "저장했어요") : "바뀐 내용이 없어요"); await refresh();
       } catch (e) { sv.disabled = false; sv.textContent = "저장"; say("저장 실패: " + (e.message || e), true); }
+    };
+  }
+  // ---------- 재요청 (같은 상품을 다시 요청 → 2차·3차…, 이전 차수는 이력으로 보관) ----------
+  const REASONS = ["보완 요청", "추가 요청(수량·옵션)", "색상·사양 변경", "불량·파손 재발송", "KC인증용", "기타"];
+  function openRe(id) {
+    const it = S.items.find(x => x.id === id); if (!it) return; let why = REASONS[0]; const pend = [], nx = (it.round || 1) + 1;
+    const m = modal(`<h2>↻ 샘플 재요청</h2><div style="margin:0 0 12px;color:var(--mut,#6b7280);font-size:13px">「${H(it.name)}」 ${nx - 1}차 → <b>${nx}차</b> 샘플을 다시 요청합니다. 이전 차수는 그대로 이력에 남아요.</div>
+      <div class="sp-f"><label>재요청 사유</label><div class="sp-rs">${REASONS.map((r, k) => `<button type="button" class="${k ? "" : "on"}">${H(r)}</button>`).join("")}</div></div>
+      <div class="sp-f"><label>내용 기록</label><textarea class="mm" rows="3" placeholder="예) 손잡이 강도 보완 후 재발송 / KC 인증 시험용 3개"></textarea></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="sp-f"><label>새 도착(입고) 예정일</label><input type="date" class="eta" value="${addD(dstr(new Date()), 7)}"></div><div class="sp-f"><label>담당자 (이전 차수 그대로)</label><input disabled value="${H((it.owners || []).map(nm).join(", ") || "미정")}"></div></div>
+      <div class="sp-f"><label>이미지 (Ctrl+V 로 붙여넣기)</label><div class="sp-drop">여기를 누른 뒤 <b>Ctrl+V</b> · 이미지를 끌어다 놓기 · <a href="#" class="pk">파일 선택</a><input type="file" accept="image/*" multiple hidden class="fi"></div><div class="sp-imgs"></div></div>
+      <div class="sp-ft"><button class="sp-btn" data-x="no">닫기</button><button class="sp-btn p" data-x="ok">재요청 등록 · 담당자에게 알림</button></div>`);
+    const $ = s => m.querySelector(s), im = $(".sp-imgs"), dp = $(".sp-drop"), fi = $(".fi"), sv = $('[data-x="ok"]');
+    const list = () => { im.innerHTML = pend.map((p, k) => `<div class="sp-im" style="background-image:url('${p.prev}')"><button data-p="${k}">✕</button></div>`).join(""); im.querySelectorAll("button").forEach(b => b.onclick = () => { URL.revokeObjectURL(pend.splice(+b.dataset.p, 1)[0].prev); list(); }); };
+    const add = fs => { [...fs].filter(f => /^image\//.test(f.type)).forEach(f => pend.push({ file: f, prev: URL.createObjectURL(f) })); list(); };
+    const onPaste = e => { if (!m.isConnected) return document.removeEventListener("paste", onPaste); const fs = [...(e.clipboardData ? e.clipboardData.files : [])].filter(f => /^image\//.test(f.type)); if (!fs.length) return; e.preventDefault(); add(fs.map((f, k) => new File([f], `캡처_${Date.now()}_${k}.png`, { type: f.type }))); };
+    document.addEventListener("paste", onPaste);
+    dp.ondragover = e => { e.preventDefault(); dp.classList.add("hv"); }; dp.ondragleave = () => dp.classList.remove("hv"); dp.ondrop = e => { e.preventDefault(); dp.classList.remove("hv"); add(e.dataTransfer.files); };
+    $(".pk").onclick = e => { e.preventDefault(); fi.click(); }; fi.onchange = () => { add(fi.files); fi.value = ""; };
+    m.querySelectorAll(".sp-rs button").forEach(b => b.onclick = () => { why = b.textContent; m.querySelectorAll(".sp-rs button").forEach(x => x.classList.toggle("on", x === b)); });
+    $('[data-x="no"]').onclick = () => m.remove();
+    sv.onclick = async () => {
+      sv.disabled = true; sv.textContent = "저장 중...";
+      try {
+        const files = []; for (const p of pend) { const f = await shrink(p.file), ext = (f.name.match(/\.[A-Za-z0-9]{1,8}$/) || [".png"])[0], path = `${S.uid}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
+          const { error } = await sb.storage.from(BK).upload(path, f, { contentType: f.type || "image/png" }); if (error) throw error; files.push({ path, name: f.name, size: f.size }); }
+        const eta = $(".eta").value || null, memo = $(".mm").value, now = new Date(), old = { k: it.round || 1, why: it.why, req_at: it.req_at, eta: it.eta, stage: it.stage, memo: it.memo, files: it.files || [] };
+        const tag = `${now.getMonth() + 1}/${now.getDate()} ${S.me}: ${nx}차 재요청 (${why})`;
+        const { error } = await sb.from("sample_items").update({ round: nx, why, rounds: [...(it.rounds || []), old], stage: S.stages[0], eta, memo, files, req_at: dstr(now), log: [tag, ...(it.log || [])].slice(0, 30), changed: false, updated_at: now.toISOString() }).eq("id", it.id); if (error) throw error;
+        const to = (it.owners || []).filter(u => u !== S.uid);
+        if (to.length) await sb.from("sample_notes").insert(to.map(u => ({ user_id: u, item_id: it.id, text: `[${it.name}] ${nx}차 재요청 · ${why} · 도착예정 ${mdS(eta)}`, by_name: S.me })));
+        pend.forEach(p => URL.revokeObjectURL(p.prev)); document.removeEventListener("paste", onPaste); m.remove(); S.open[it.id] = true; say(`${nx}차 재요청을 등록했어요${to.length ? " · 담당자에게 알림이 전달됩니다" : ""}`); await refresh();
+      } catch (e) { sv.disabled = false; sv.textContent = "재요청 등록 · 담당자에게 알림"; say("저장 실패: " + (e.message || e), true); }
     };
   }
   function lightbox(u) { if (!u) return; const l = document.createElement("div"); l.className = "sp-lb"; l.innerHTML = `<img src="${H(u)}">`; l.onclick = () => l.remove(); layer().appendChild(l); }
@@ -267,6 +316,8 @@
   function onClick(e) {
     const t = e.target.closest("[data-a]"); if (!t) return; const a = t.dataset.a, it = S.items.find(x => x.id === t.dataset.id);
     if (a === "add") openForm(); else if (a === "view") { S.view = t.dataset.v; localStorage.setItem(VK, S.view); draw(); } else if (a === "f") { S.f = t.dataset.f; draw(); }
+    else if (a === "hist") { e.preventDefault(); e.stopPropagation(); S.open[t.dataset.id] = !S.open[t.dataset.id]; draw(); }
+    else if (a === "re") { e.stopPropagation(); openRe(t.dataset.id); }
     else if (a === "open") openForm(t.dataset.id); else if (a === "notes") openNotes(); else if (a === "stages") openStages();
     else if (a === "plus" && it) { e.stopPropagation(); mutate(it, { eta: addD(it.eta, 1) }); }
     else if (a === "next" && it) { e.stopPropagation(); mutate(it, { stage: S.stages[S.stages.indexOf(it.stage) + 1] }); }
