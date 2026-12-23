@@ -61,6 +61,11 @@
 .sp-own{display:flex;gap:6px;flex-wrap:wrap}.sp-own button{border:1px solid var(--line,#e5e7eb);background:var(--card,#fff);border-radius:99px;padding:3px 12px;cursor:pointer;font-family:inherit;color:var(--tx,#16181d);font-size:13px}.sp-own button.on{background:var(--pri,#4f46e5);border-color:var(--pri,#4f46e5);color:#fff;font-weight:700}
 .sp-drop{border:2px dashed var(--line,#d1d5db);border-radius:10px;padding:10px;text-align:center;color:var(--mut,#6b7280);font-size:13px}.sp-drop.hv{border-color:var(--pri,#4f46e5);background:var(--pri2,#eef0ff)}
 .sp-imgs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.sp-im{position:relative;width:84px;height:84px;border-radius:8px;border:1px solid var(--line,#e5e7eb);background:#eee center/cover;cursor:zoom-in}.sp-im button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:#dc2626;color:#fff;cursor:pointer;font-size:11px;line-height:1}
+.sp-card.sp-wide{width:min(980px,97vw);padding:0;overflow:hidden}.sp-two{display:grid;grid-template-columns:1fr 340px;max-height:92vh}.sp-lf{padding:20px 22px;overflow:auto;max-height:92vh}.sp-rt{background:var(--bg,#f8f9fc);border-left:1px solid var(--line,#e5e7eb);padding:20px 16px;overflow:auto;max-height:92vh}.sp-rt h3{margin:0 0 2px;font-size:15px}.sp-rt>p{margin:0 0 10px;color:var(--mut,#6b7280);font-size:12px}
+.sp-rec{border:1px solid #c7d2fe;border-radius:12px;background:var(--pri2,#fafaff);padding:10px 12px;margin-bottom:12px}.sp-rec>label{display:flex;justify-content:space-between;font-size:13px;font-weight:800;color:var(--pri,#4f46e5);margin-bottom:6px}.sp-rec>label small{font-weight:600;color:var(--mut,#6b7280)}.sp-rec textarea{width:100%;min-height:150px;border:1px solid #c7d2fe;border-radius:9px;padding:9px 11px;background:var(--card,#fff);color:var(--tx,#16181d);resize:vertical;line-height:1.6;font-family:inherit;font-size:14px}.sp-rec .h{font-size:12px;color:var(--mut,#6b7280);margin-top:5px}
+.sp-lg{display:grid;grid-template-columns:62px 1fr;gap:8px;padding:7px 0;border-top:1px dashed var(--line,#e5e7eb);font-size:12.5px}.sp-lg:first-of-type{border-top:0}.sp-lg time{color:var(--mut,#6b7280);font-size:11.5px;line-height:1.4}.sp-lg time b{display:block;color:var(--tx,#16181d);font-size:12px}.sp-tg{display:inline-block;border-radius:5px;font-size:11px;font-weight:800;padding:0 6px;margin-right:4px;background:#e5e7eb;color:#374151}.sp-tg.m{background:#dbeafe;color:#1d4ed8}.sp-tg.o{background:#fce7f3;color:#be185d}.sp-tg.s{background:#fef3c7;color:#92400e}.sp-lg q{display:block;margin-top:3px;background:rgba(0,0,0,.04);border-left:3px solid #c7d2fe;padding:3px 8px;border-radius:0 6px 6px 0;quotes:none;white-space:pre-wrap}
+#sp-hv{position:fixed;z-index:400;width:360px;max-height:70vh;overflow:auto;background:var(--card,#fff);color:var(--tx,#16181d);border:1px solid #c7d2fe;border-radius:12px;box-shadow:0 10px 30px rgba(17,24,39,.18);padding:10px 12px;display:none;pointer-events:none}#sp-hv h5{margin:0 0 6px;font-size:13px;display:flex;justify-content:space-between;gap:8px}#sp-hv h5 span{color:var(--mut,#6b7280);font-weight:600}
+@media(max-width:820px){.sp-two{grid-template-columns:1fr;overflow:auto}.sp-rt{border-left:0;border-top:1px solid var(--line,#e5e7eb);max-height:none}.sp-lf{max-height:none}}
 .sp-log{font-size:12px;color:var(--mut,#6b7280);background:var(--bg,#f9fafb);border-radius:9px;padding:8px 10px;margin:8px 0;max-height:110px;overflow:auto}
 .sp-ft{display:flex;gap:8px;justify-content:flex-end;margin-top:6px;align-items:center}.sp-ft .l{margin-right:auto}
 .sp-nt{border-bottom:1px solid var(--line,#e5e7eb);padding:8px 0;font-size:13.5px}.sp-nt.un{font-weight:700}.sp-nt small{color:var(--mut,#6b7280);font-weight:400;display:block}
@@ -109,10 +114,10 @@
       if (old.name !== neu.name) msgs.push(`이름 변경`);
       const ad = neu.owners.filter(o => !old.owners.includes(o)), rm = old.owners.filter(o => !neu.owners.includes(o));
       if (ad.length) msgs.push(`담당 추가: ${ad.map(nm).join(", ")}`); if (rm.length) msgs.push(`담당 제외: ${rm.map(nm).join(", ")}`);
-      if (old.memo !== neu.memo) msgs.push("메모 수정"); if ((old.files || []).length !== (neu.files || []).length) msgs.push("이미지 변경");
+      if (old.memo !== neu.memo) msgs.push("내용 기록 수정"); if ((old.files || []).length !== (neu.files || []).length) msgs.push("이미지 변경");
     }
     if (!msgs.length) return false;
-    const now = new Date(), tag = `${now.getMonth() + 1}/${now.getDate()} ${S.me}: ${msgs.join(", ")}`, log = [tag, ...((old && old.log) || [])].slice(0, 30);
+    const now = new Date(), stamp = `${now.getMonth() + 1}/${now.getDate()} ${hm(now)}`, log = [...msgs.map(x => `${stamp} ${S.me}: ${x}` + ((x === "내용 기록 수정" || x === "새 샘플 등록") && neu.memo ? "\n" + neu.memo : "")), ...((old && old.log) || [])].slice(0, 80);
     const etaCh = old && (old.eta || "") !== (neu.eta || "");
     const row = { ...neu, log, changed: etaCh ? true : !!(old && old.changed), updated_at: now.toISOString() };
     let id = old && old.id;
@@ -127,7 +132,7 @@
   // ---------- 화면 ----------
   const stCls = s => { const k = S.stages.indexOf(s); return k === S.stages.length - 1 ? "l" : k <= 0 ? "f" : "m"; };
   const ddb = i => { if (isDone(i)) return `<span class="sp-dd dn">${H(i.stage)}</span>`; if (!i.eta) return `<span class="sp-dd ok">일정 미정</span>`; const k = dd(i.eta); return k < 0 ? `<span class="sp-dd late">D+${-k} 지연</span>` : k === 0 ? `<span class="sp-dd soon">오늘</span>` : `<span class="sp-dd ${k <= 3 ? "soon" : "ok"}">D-${k}</span>`; };
-  const who = i => `<span class="sp-who">${(i.owners || []).length ? i.owners.map(o => `<span class="sp-av" title="${H(nm(o))}">${H([...nm(o)][0])}</span>`).join("") + `<span>${H(i.owners.map(nm).join(", "))}</span>` : `<span style="color:var(--mut,#6b7280)">담당 미정</span>`}</span>`;
+  const who = i => `<span class="sp-who">${(i.owners || []).length ? `<span>${H(i.owners.map(nm).join(", "))}</span>` : `<span style="color:var(--mut,#6b7280)">담당 미정</span>`}</span>`;
   const recent = i => i.changed && Date.now() - new Date(i.updated_at) < 3 * 864e5 ? `<span class="sp-chg">일정 변경됨</span>` : "";
   const thumbs = i => { const f = i.files || []; return f.length ? `<span class="sp-th">${f.slice(0, 3).map(x => `<i style="background-image:url('${H(urlFor(x.path))}')"></i>`).join("")}${f.length > 3 ? `<em>+${f.length - 3}</em>` : ""}</span>` : ""; };
   const nextBtn = i => { const k = S.stages.indexOf(i.stage); return k >= 0 && k < S.stages.length - 1 ? `<button class="sp-btn s" data-a="next" data-id="${i.id}" title="다음 단계(${H(S.stages[k + 1])})로">${H(S.stages[k + 1])} ✓</button>` : ""; };
@@ -138,6 +143,8 @@
   const isSky = i => !/^(스플리|모락)/.test((i.name || "").trim());   // 스플리·모락으로 시작하지 않는 상품은 하늘색 행
   const rdb = i => (i.round || 1) > 1 ? `<span class="sp-rd">${i.round}차 재요청</span>` : "";
   const img0 = i => { const f = (i.files || [])[0] || (i.rounds || []).slice().reverse().map(r => (r.files || [])[0]).find(Boolean); return f ? `<span class="sp-im2" style="background-image:url('${H(urlFor(f.path))}')"></span>` : `<span class="sp-im2">🧪</span>`; };
+  const hm = d => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  const logHtml = log => (log || []).map(s => { const m = /^(\d+\/\d+)(?: (\d\d:\d\d))? ([^:\n]+): ([^\n]*)(?:\n([\s\S]*))?$/.exec(s); if (!m) return `<div class="sp-lg"><time></time><div>${H(s)}</div></div>`; const [, d, t, u, x, q] = m, k = /^(내용|메모|새 샘플|\d+차 재요청)/.test(x) ? ["m", "내용"] : /^담당/.test(x) ? ["o", "담당"] : ["s", "일정·단계"]; return `<div class="sp-lg"><time><b>${t || ""}</b>${d}</time><div><span class="sp-tg ${k[0]}">${k[1]}</span><b>${H(u)}</b> · ${H(x)}${q ? `<q>${H(q)}</q>` : ""}</div></div>`; }).join("") || `<div style="color:var(--mut,#6b7280)">아직 이력이 없어요</div>`;
   const histRows = i => [{ k: i.round || 1, why: i.why, memo: i.memo, stage: i.stage, eta: i.eta, d: i.req_at }, ...(i.rounds || []).slice().reverse()].map(r => `<div><b>${r.k}차</b><span>${H(r.why || "")}${r.memo ? " — " + H(r.memo) : ""}</span><span>요청 ${mdS(r.d || r.req_at)}</span><span>${H(r.stage)} · ${mdS(r.eta)}</span></div>`).join("");
   function vA(L) {
     const gs = [["지연", i => !isDone(i) && i.eta && dd(i.eta) < 0], ["오늘", i => !isDone(i) && i.eta && dd(i.eta) === 0], ["이번 주", i => !isDone(i) && i.eta && dd(i.eta) > 0 && dd(i.eta) <= 7], ["그 이후", i => !isDone(i) && i.eta && dd(i.eta) > 7], ["일정 미정", i => !isDone(i) && !i.eta], ["완료", isDone]];
@@ -150,7 +157,7 @@
       return `<div class="sp-col"><h3>${H(s)}<span>${a.length}</span></h3>${a.map(i => `<div class="sp-cd ${isSky(i) ? "sky" : ""}"><b data-a="open" data-id="${i.id}">${H(i.name)}${rdb(i)}${recent(i)}</b>${thumbs(i)}<div class="m">${ddb(i)}<span>${md(i.eta)}</span></div><div class="m">${who(i)}</div>${i.memo ? `<div style="font-size:12px;margin-top:6px">${H(i.memo)}</div>` : ""}<div class="mv"><button class="sp-btn s" ${k < 1 || s === "기타" ? "disabled" : ""} data-a="mv" data-d="-1" data-id="${i.id}">◀</button><button class="sp-btn s" ${k >= S.stages.length - 1 || s === "기타" ? "disabled" : ""} data-a="mv" data-d="1" data-id="${i.id}">▶</button></div></div>`).join("")}</div>`; }).join("")}</div>`;
   }
   function vC(L) {
-    return `<table class="sp-tb"><tr><th>상품명</th><th style="width:150px">담당자</th><th style="width:120px">단계</th><th style="width:150px">도착 예정일</th><th style="width:84px">남은 일</th><th>메모</th></tr>` + L.sort((p, q) => (p.eta || "9") > (q.eta || "9") ? 1 : -1).map(i => `<tr class="${isSky(i) ? "sky" : ""}"><td><b style="cursor:pointer" data-a="open" data-id="${i.id}">${H(i.name)}</b>${rdb(i)}${recent(i)}</td><td data-a="open" data-id="${i.id}" style="cursor:pointer">${who(i)}</td><td><select data-c="stage" data-id="${i.id}">${(S.stages.includes(i.stage) ? S.stages : [...S.stages, i.stage]).map(s => `<option ${s === i.stage ? "selected" : ""}>${H(s)}</option>`).join("")}</select></td><td><input type="date" data-c="eta" data-id="${i.id}" value="${H(i.eta || "")}"></td><td>${ddb(i)}</td><td><input data-c="memo" data-id="${i.id}" value="${H(i.memo || "")}" placeholder="메모"></td></tr>`).join("") + `</table>`;
+    return `<table class="sp-tb"><tr><th>상품명</th><th style="width:150px">담당자</th><th style="width:120px">단계</th><th style="width:150px">도착 예정일</th><th style="width:84px">남은 일</th><th>내용 기록</th></tr>` + L.sort((p, q) => (p.eta || "9") > (q.eta || "9") ? 1 : -1).map(i => `<tr class="${isSky(i) ? "sky" : ""}"><td><b style="cursor:pointer" data-a="open" data-id="${i.id}">${H(i.name)}</b>${rdb(i)}${recent(i)}</td><td data-a="open" data-id="${i.id}" style="cursor:pointer">${who(i)}</td><td><select data-c="stage" data-id="${i.id}">${(S.stages.includes(i.stage) ? S.stages : [...S.stages, i.stage]).map(s => `<option ${s === i.stage ? "selected" : ""}>${H(s)}</option>`).join("")}</select></td><td><input type="date" data-c="eta" data-id="${i.id}" value="${H(i.eta || "")}"></td><td>${ddb(i)}</td><td><input data-c="memo" data-id="${i.id}" value="${H(i.memo || "")}" placeholder="내용 기록"></td></tr>`).join("") + `</table>`;
   }
   function draw() {
     const r = root(); if (!r) return; if (!S.loaded) { r.innerHTML = `<div class="sp-empty">불러오는 중...</div>`; return; }
@@ -173,16 +180,15 @@
     const cur = { name: it ? it.name : "", stage: it ? it.stage : S.stages[0], eta: it ? it.eta || "" : "", owners: it ? [...it.owners] : [S.uid].filter(Boolean), memo: it ? it.memo : "" };
     let keep = it ? [...(it.files || [])] : [], pend = [];
     signed([...keep, ...(it ? (it.rounds || []).flatMap(r => r.files || []) : [])].map(f => f.path));
-    const m = modal(`<h2>${it ? "샘플 수정" : "샘플 추가"}${it && (it.round || 1) > 1 ? ` <span class="sp-rd">${it.round}차 · ${H(it.why)}</span>` : ""}</h2>
+    const m = modal(`<div class="sp-two"><div class="sp-lf"><h2>${it ? "샘플 수정" : "샘플 추가"}${it && (it.round || 1) > 1 ? ` <span class="sp-rd">${it.round}차 · ${H(it.why)}</span>` : ""}</h2>
       <div class="sp-f"><label>상품명</label><input class="nm" value="${H(cur.name)}" placeholder="예) 무선 핸디 청소기 H3"></div>
       <div class="sp-f"><label>담당자 (여러 명 선택 가능)</label><div class="sp-own">${S.users.map(u => `<button type="button" data-o="${u.id}" class="${cur.owners.includes(u.id) ? "on" : ""}">${H(u.name)}</button>`).join("")}</div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="sp-f"><label>단계</label><select class="stg">${(S.stages.includes(cur.stage) ? S.stages : [...S.stages, cur.stage]).map(s => `<option ${s === cur.stage ? "selected" : ""}>${H(s)}</option>`).join("")}</select></div>
       <div class="sp-f"><label>도착(입고) 예정일</label><input type="date" class="eta" value="${H(cur.eta)}"></div></div>
-      <div class="sp-f"><label>메모 · 내용</label><textarea class="mm" rows="3" placeholder="샘플 관련 내용을 적어주세요">${H(cur.memo)}</textarea></div>
+      <div class="sp-rec"><label><span>📝 내용 기록</span><small>저장하면 변경 이력에 남아요</small></label><textarea class="mm" rows="6" placeholder="샘플 관련 내용을 적어주세요">${H(cur.memo)}</textarea><div class="h">내용이 바뀌면 작성자(나)와 시간이 오른쪽 이력에 함께 기록돼요.</div></div>
       <div class="sp-f"><label>이미지 (캡처 후 Ctrl+V 로 바로 붙여넣기)</label><div class="sp-drop">여기를 누른 뒤 <b>Ctrl+V</b> · 이미지를 끌어다 놓기 · <a href="#" class="pk">파일 선택</a><input type="file" accept="image/*" multiple hidden class="fi"></div><div class="sp-imgs"></div></div>
       ${it && (it.rounds || []).length ? `<div class="sp-f"><label>이전 차수 이력 (보관만 되고 수정되지 않아요)</label><div class="sp-rh">${it.rounds.slice().reverse().map(r => `<div><h5>${r.k}차 · ${H(r.why || "")} <span style="font-weight:400;color:var(--mut,#6b7280)">요청 ${mdS(r.req_at || r.d)} · ${H(r.stage)} ${mdS(r.eta)}</span></h5>${r.memo ? H(r.memo) : ""}${(r.files || []).length ? `<div class="th">${r.files.map(f => `<i data-zl="${H(f.path)}" style="background-image:url('${H(urlFor(f.path))}')"></i>`).join("")}</div>` : ""}</div>`).join("")}</div></div>` : ""}
-      ${it && (it.log || []).length ? `<div class="sp-log"><b>변경 이력</b><br>${it.log.map(H).join("<br>")}</div>` : ""}
-      <div class="sp-ft">${it ? `<button class="sp-btn d l" data-x="del">삭제</button>` : ""}${it && it.stage === last() ? `<button class="sp-btn w" data-x="re">↻ 재요청</button>` : ""}<button class="sp-btn" data-x="no">닫기</button><button class="sp-btn p" data-x="ok">저장${it ? "" : " · 담당자에게 알림"}</button></div>`);
+      <div class="sp-ft">${it ? `<button class="sp-btn d l" data-x="del">삭제</button>` : ""}${it && it.stage === last() ? `<button class="sp-btn w" data-x="re">↻ 재요청</button>` : ""}<button class="sp-btn" data-x="no">닫기</button><button class="sp-btn p" data-x="ok">저장${it ? "" : " · 담당자에게 알림"}</button></div></div><div class="sp-rt"><h3>🕘 변경 이력</h3><p>${it ? (it.log || []).length + "건 · 최신순 · 저장할 때마다 자동으로 쌓여요" : "저장하면 여기에 이력이 쌓여요"}</p>${it ? logHtml(it.log) : ""}</div></div>`, "sp-wide");
     const $ = s => m.querySelector(s), im = $(".sp-imgs"), dp = $(".sp-drop"), fi = $(".fi"), sv = $('[data-x="ok"]');
     const list = () => { im.innerHTML = keep.map((f, k) => `<div class="sp-im" data-z="${H(f.path)}" style="background-image:url('${H(urlFor(f.path))}')"><button data-k="${k}">✕</button></div>`).join("") + pend.map((p, k) => `<div class="sp-im" data-zu="${H(p.prev)}" style="background-image:url('${p.prev}')"><button data-p="${k}">✕</button></div>`).join("");
       im.querySelectorAll("button").forEach(b => b.onclick = e => { e.stopPropagation(); if (b.dataset.k != null) keep.splice(+b.dataset.k, 1); else { const p = pend.splice(+b.dataset.p, 1)[0]; URL.revokeObjectURL(p.prev); } list(); });
@@ -237,8 +243,8 @@
         const files = []; for (const p of pend) { const f = await shrink(p.file), ext = (f.name.match(/\.[A-Za-z0-9]{1,8}$/) || [".png"])[0], path = `${S.uid}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
           const { error } = await sb.storage.from(BK).upload(path, f, { contentType: f.type || "image/png" }); if (error) throw error; files.push({ path, name: f.name, size: f.size }); }
         const eta = $(".eta").value || null, memo = $(".mm").value, now = new Date(), old = { k: it.round || 1, why: it.why, req_at: it.req_at, eta: it.eta, stage: it.stage, memo: it.memo, files: it.files || [] };
-        const tag = `${now.getMonth() + 1}/${now.getDate()} ${S.me}: ${nx}차 재요청 (${why})`;
-        const { error } = await sb.from("sample_items").update({ round: nx, why, rounds: [...(it.rounds || []), old], stage: S.stages[0], eta, memo, files, req_at: dstr(now), log: [tag, ...(it.log || [])].slice(0, 30), changed: false, updated_at: now.toISOString() }).eq("id", it.id); if (error) throw error;
+        const tag = `${now.getMonth() + 1}/${now.getDate()} ${hm(now)} ${S.me}: ${nx}차 재요청 (${why})` + (memo ? "\n" + memo : "");
+        const { error } = await sb.from("sample_items").update({ round: nx, why, rounds: [...(it.rounds || []), old], stage: S.stages[0], eta, memo, files, req_at: dstr(now), log: [tag, ...(it.log || [])].slice(0, 80), changed: false, updated_at: now.toISOString() }).eq("id", it.id); if (error) throw error;
         const to = (it.owners || []).filter(u => u !== S.uid);
         if (to.length) await sb.from("sample_notes").insert(to.map(u => ({ user_id: u, item_id: it.id, text: `[${it.name}] ${nx}차 재요청 · ${why} · 도착예정 ${mdS(eta)}`, by_name: S.me })));
         pend.forEach(p => URL.revokeObjectURL(p.prev)); document.removeEventListener("paste", onPaste); m.remove(); S.open[it.id] = true; say(`${nx}차 재요청을 등록했어요${to.length ? " · 담당자에게 알림이 전달됩니다" : ""}`); await refresh();
@@ -331,6 +337,13 @@
     if (!location.hash.startsWith("#/" + ROUTE)) return base(shell);
     shell(ROUTE, `<div class="ph"><div><h1>샘플 현황</h1><div class="sub"><span>신규 진행 예정 상품의 샘플 일정·내용을 한눈에 봅니다. 줄을 누르면 수정, 바뀐 내용은 담당자에게 알림이 가요.</span></div></div></div><div id="sp-root"></div>`);
     const r = root(); r.addEventListener("click", onClick); r.addEventListener("change", onChange); draw();
+    let pop = document.getElementById("sp-hv"); if (!pop) { pop = document.createElement("div"); pop.id = "sp-hv"; document.body.appendChild(pop); }
+    const hide = () => { pop.style.display = "none"; pop.dataset.k = ""; };
+    r.addEventListener("mouseleave", hide);
+    r.addEventListener("mousemove", e => { const el = e.target.closest(".sp-itm,.sp-cd,.sp-tb tr"), d = el && el.querySelector("[data-id]"), it = d && S.items.find(x => x.id === d.dataset.id);
+      if (!it || document.querySelector(".sp-mo") || e.target.closest("input,select")) return hide();
+      const k = it.id + "|" + (it.log || []).length + "|" + it.updated_at; if (pop.dataset.k !== k) { pop.dataset.k = k; pop.innerHTML = `<h5>🕘 변경 이력 <span>${(it.log || []).length}건 · ${H(it.name.length > 14 ? it.name.slice(0, 14) + "…" : it.name)}</span></h5>` + logHtml(it.log); }
+      pop.style.display = "block"; const W = pop.offsetWidth, Hh = pop.offsetHeight; let l = e.clientX + 18, t = e.clientY + 14; if (l + W > innerWidth - 8) l = e.clientX - W - 18; if (t + Hh > innerHeight - 8) t = Math.max(8, innerHeight - Hh - 8); pop.style.left = l + "px"; pop.style.top = t + "px"; });
     refresh().catch(err => { if (root()) root().innerHTML = `<div class="sp-empty">불러오지 못했습니다: ${H(err.message || err)}</div>`; });
   };
   setInterval(() => { if (active() && root() && S.loaded && !document.querySelector(".sp-mo") && !document.activeElement.closest?.(".sp-tb,.sp-chips")) refresh().catch(() => {}); }, 60e3);
