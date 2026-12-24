@@ -39,7 +39,7 @@ function shell(active, body) {
   const mainNav = mainT.length ? `<div class="grp">공통</div><div class="maindb"><div class="mh"><span>★</span><span class="lb">메인DB</span><i>공통</i></div>` + mainT.map(({ p, t }) => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}" title="${esc(t.title)}"><span>${esc(t.title)}</span><small>${esc(t.mainNote || "")}</small></a>`).join("") + `</div>` : "";
   // 담당자별 섹션 (새 프로그램을 추가하면 아래 items 에 플러그인 id 와 메뉴 이름만 넣으면 됩니다)
   const SECTIONS = [
-    { title: "이준의", icon: "준", items: [["emp-ecount", "플레이오토 (EMP)"], ["coupang-ecount", "쿠팡 (로켓그로스)"]] },
+    { title: "이준의", icon: "준", items: [["emp-ecount", "플레이오토 (EMP)"], ["coupang-ecount", "쿠팡 (로켓그로스)"], ["coupang-rocket-ecount", "쿠팡 (로켓배송)"]] },
     { title: "오상일", icon: "531", items: [["naver-ecount", "네이버 (N배송)"], ["temu-ecount", "테무"], ["appstory-ecount", "앱스토리몰"], ["marketfriends-ecount", "마켓프렌즈"]] },
   ];
   const listed = new Set(SECTIONS.flatMap(x => x.items.map(i => i[0])));
@@ -278,16 +278,16 @@ function runView(p) {
       <div class="step"><div class="no">1</div><div style="flex:1">${inputs.map(i => `<h4>${esc(i.label)}</h4>
         <label class="drop" data-for="in_${i.id}"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span class="fn">선택된 파일 없음</span></label>
         ${i.password ? `<div class="filepw"><input type="password" id="pw_${i.id}" class="pwin" placeholder="🔒 엑셀 비밀번호 (걸려 있으면 입력)" autocomplete="new-password" value="${esc(PW[p.id + "/" + i.id] || "")}"></div>` : ""}`).join('<div style="height:12px"></div>')}</div></div>
-      <div class="step"><div class="no">2</div><div><h4>정산 날짜</h4><input type="date" id="date" value="${today}"><div class="hint">이카운트 일자와 파일명에 사용돼요</div></div></div>
+      <div class="step"><div class="no">2</div><div><h4>${esc(p.dateLabel || "정산 날짜")}</h4><input type="date" id="date" value="${today}"><div class="hint">${esc(p.dateHint || "이카운트 일자와 파일명에 사용돼요")}</div></div></div>
       <div class="step" style="align-items:center"><div class="no">3</div><div style="flex:1"><h4 style="margin:0">변환하기</h4></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="go" class="pri" style="height:40px;padding:0 22px">변환하기 (엑셀)</button><button id="goec" class="pri" style="height:40px;padding:0 22px;background:#059669;border-color:#059669" title="이카운트 웹 자료올리기 화면에 붙여넣을 수 있게 복사해요">변환하기 (이카운트)</button></div></div>
     </div><div id="res">${prev ? prev.html : ""}</div>${p.dashboard ? "" : `<div id="dash"></div>`}</div><div class="runrail"><div id="meta" class="metawrap"></div></div></div>`);
   document.querySelectorAll(".drop").forEach(d => {   // 파일 끌어놓기 + 선택한 파일 이름 표시
     const inp = d.querySelector("input"), fn = d.querySelector(".fn");
     const show = () => { const n = [...inp.files].map(f => f.name); fn.textContent = n.length ? n.join(", ") : "선택된 파일 없음"; d.classList.toggle("has", n.length > 0); };
-    inp.onchange = show;
+    inp.onchange = () => { show(); const m = p.dateFromFile && inp.files[0] && inp.files[0].name.match(p.dateFromFile); if (m) { const d = m[1]; $("#date").value = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`; } };
     ["dragenter", "dragover"].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.add("over"); }));
     ["dragleave", "drop"].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.remove("over"); }));
-    d.addEventListener("drop", e => { if (e.dataTransfer.files.length) { inp.files = e.dataTransfer.files; show(); } });
+    d.addEventListener("drop", e => { if (e.dataTransfer.files.length) { inp.files = e.dataTransfer.files; inp.onchange(); } });
   });
   metaPanel(p);
   document.querySelectorAll(".pwin").forEach(el => el.oninput = () => { PW[p.id + "/" + el.id.slice(3)] = el.value; });
@@ -543,18 +543,45 @@ async function tableView(p, t, q) {
       };
     });
   }
+  // 가져오기(병합형): 파일에 있는 항목만 비교 — 바뀐 값·신규를 보여주고 체크한 것만 반영 (삭제 없음)
+  function mergeUi(next, cur, add, chg, warn) {
+    const old = k => JSON.parse(cur.get(k))[0], fm = x => Number(x).toLocaleString();
+    const same = next.length - add.length - chg.length;
+    $("#impres").innerHTML = `<b>매입가 변동 ${chg.length}건 · 신규 ${add.length}건</b> <span class="mut">(변동 없음 ${same} · 파일 내 바코드 ${next.length}개)</span>
+      ${(warn || []).map(w => `<div class="err" style="margin-top:6px">${esc(w)}</div>`).join("")}
+      ${chg.length ? `<table style="margin-top:10px"><tr><th><input type="checkbox" class="mg-all" data-g="c" checked></th><th>바코드</th><th>상품명</th><th style="text-align:right">기존</th><th style="text-align:right">새 매입가</th><th>변동</th></tr>${chg.map((r, i) => { const o = +old(r.k), n = +r.v[0], up = n > o; return `<tr><td><input type="checkbox" class="mg-c" data-i="${i}" checked></td><td>${esc(r.k)}</td><td style="white-space:normal">${esc(r.v[1] || "")}</td><td style="text-align:right">${fm(o)}</td><td style="text-align:right"><b>${fm(n)}</b></td><td class="${up ? "err" : "ok"}" style="font-weight:700;white-space:nowrap">${up ? "▲" : "▼"} ${fm(Math.abs(n - o))} (${(Math.abs(n - o) / o * 100).toFixed(1)}%)</td></tr>`; }).join("")}</table>` : ""}
+      ${add.length ? `<div style="margin-top:12px;font-weight:600">신규 바코드 (DB에 없음)</div><table><tr><th><input type="checkbox" class="mg-all" data-g="a" checked></th><th>바코드</th><th>상품명</th><th style="text-align:right">매입가</th></tr>${add.slice(0, 300).map((r, i) => `<tr><td><input type="checkbox" class="mg-a" data-i="${i}" checked></td><td>${esc(r.k)}</td><td style="white-space:normal">${esc(r.v[1] || "")}</td><td style="text-align:right">${fm(r.v[0])}</td></tr>`).join("")}</table>${add.length > 300 ? `<div class="mut">신규 ${add.length}건 중 300건만 표시 — 아래 버튼은 체크된 표시 항목 + 나머지 전체를 반영합니다.</div>` : ""}` : ""}
+      ${chg.length + add.length ? `<p style="margin-top:12px"><button id="apply">선택한 항목 DB에 반영</button></p>` : `<div class="ok" style="margin-top:8px">바뀐 매입가도, 새 바코드도 없습니다. DB가 이미 최신이에요.</div>`}`;
+    document.querySelectorAll(".mg-all").forEach(b => b.onchange = () => document.querySelectorAll(".mg-" + b.dataset.g).forEach(x => { x.checked = b.checked; }));
+    const ap = $("#apply"); if (!ap) return;
+    ap.onclick = async () => {
+      const pick = (cls, arr) => arr.filter((_, i) => { const x = document.querySelector(`.mg-${cls}[data-i="${i}"]`); return x ? x.checked : true; });
+      const sel = [...pick("c", chg), ...pick("a", add)];
+      if (!sel.length) return toast("반영할 항목을 선택하세요.", true);
+      ap.disabled = true;
+      try {
+        const up = sel.map(r => ({ ns, k: r.k, v: r.v }));
+        for (let i = 0; i < up.length; i += 500) { const { error } = await sb.from("lookup").upsert(up.slice(i, i + 500)); if (error) throw error; }
+        const m = new Map(rows.map(r => [r.k, r])); sel.forEach(r => m.set(r.k, { k: r.k, v: r.v }));
+        rows = [...m.values()].sort((a, b) => (a.k < b.k ? -1 : 1)); delete nsCache[ns];
+        $("#impres").innerHTML = `<div class="ok"><b>반영 완료</b> — 매입가 변경 ${pick("c", chg).length}건 · 신규 ${pick("a", add).length}건</div>`; toast("반영했습니다."); draw($("#q").value);
+      } catch (e) { toast("반영 실패: " + (e.message || e), true); ap.disabled = false; }
+    };
+  }
   if (t.import) {
     $("#impgo").onclick = async () => {
       const file = $("#imp").files[0]; if (!file) return toast("파일을 선택하세요.", true);
       try {
         const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
-        const sn = !t.import.sheet || wb.SheetNames.includes(t.import.sheet) ? (t.import.sheet || wb.SheetNames[0]) : wb.SheetNames.length === 1 ? wb.SheetNames[0] : null;
-        if (!sn) throw new Error(`'${t.import.sheet}' 시트를 찾을 수 없습니다. (파일의 시트: ${wb.SheetNames.join(", ")})`);
+        const want = [].concat(t.import.sheet || []), sn = !want.length ? wb.SheetNames[0] : want.find(x => wb.SheetNames.includes(x)) || (wb.SheetNames.length === 1 ? wb.SheetNames[0] : null);
+        if (!sn) throw new Error(`'${[].concat(t.import.sheet).join("' 또는 '")}' 시트를 찾을 수 없습니다. (파일의 시트: ${wb.SheetNames.join(", ")})`);
         const next = t.import.parse(XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: null, raw: true }));
         if (!next.length) throw new Error("읽을 데이터가 없습니다.");
         const cur = new Map(rows.map(r => [r.k, JSON.stringify(r.v)])), nk = new Set(next.map(r => r.k));
         const add = next.filter(r => !cur.has(r.k)), chg = next.filter(r => cur.has(r.k) && cur.get(r.k) !== JSON.stringify(r.v)), del = rows.filter(r => !nk.has(r.k));
+        const merge = !!t.import.merge; if (merge) del.length = 0;
         const big = cur.size > 0 && del.length > cur.size * 0.3;
+        if (merge) return mergeUi(next, cur, add, chg.filter(r => JSON.parse(cur.get(r.k))[0] !== r.v[0]), next.warn);
         $("#impres").innerHTML = `<b>신규 ${add.length} · 변경 ${chg.length} · 삭제 ${del.length}</b> <span class="mut">(변동 없음 ${next.length - add.length - chg.length})</span>
           ${big ? `<div class="err">삭제가 많습니다(${del.length}건). 파일이 전체 목록이 맞는지 확인하세요.</div>` : ""}
           ${add.length ? `<div class="mut" style="margin:6px 0">신규 예: ${add.slice(0, 5).map(r => esc(r.v[0])).join(", ")}${add.length > 5 ? " …" : ""}</div>` : ""}
