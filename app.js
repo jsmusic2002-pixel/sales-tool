@@ -185,10 +185,10 @@ async function renderErrs(p) {
   const box = $("#errbox"); if (!box) return;
   if (!last || last.pid !== p.id || !last.errors.length) { box.innerHTML = ""; return; }
   const E = last.errors, done = last.done, n = E.filter(e => done[e]).length, all = n === E.length, links = p.errorLinks || [];
-  box.innerHTML = `<h4 class="${all ? "ok" : "err"}" style="display:flex;gap:12px;flex-wrap:wrap;align-items:baseline">${all ? `매칭 실패 ${E.length}건 모두 등록 완료` : `매칭 실패 ${E.length}건 (결과 파일에서 빠져 있음)`}
+  box.innerHTML = `<h4 class="${all ? "ok" : "err"}" style="display:flex;gap:12px;flex-wrap:wrap;align-items:baseline">${all ? `매칭 실패 ${E.length}건 모두 등록 완료` : p.errorTitle ? esc(p.errorTitle(E.length)) : `매칭 실패 ${E.length}건 (결과 파일에서 빠져 있음)`}
       <span class="mut" style="font-weight:400;font-size:13.5px">처리 ${n} / ${E.length}</span>
       <label style="font-weight:400;font-size:13.5px;color:var(--mut);margin-left:auto"><input type="checkbox" id="eopen" ${last.onlyOpen ? "checked" : ""}> 미처리만 보기</label></h4>
-    ${all ? `<p><button id="rerun">다시 변환하기</button> <span class="mut">같은 파일로 바로 다시 변환합니다</span></p>` : `<p class="mut" style="margin-top:0">버튼을 누르면 이 자리에서 바로 등록할 수 있습니다. 모두 등록한 뒤 '다시 변환하기'를 누르세요.</p>`}
+    ${all ? `<p><button id="rerun">다시 변환하기</button> <span class="mut">같은 파일로 바로 다시 변환합니다</span></p>` : `<p class="mut" style="margin-top:0">${p.errorHelp ? esc(p.errorHelp) : "버튼을 누르면 이 자리에서 바로 등록할 수 있습니다. 모두 등록한 뒤 '다시 변환하기'를 누르세요."}</p>`}
     <table>` + E.map((e, i) => {
       if (last.onlyOpen && done[e]) return "";
       const avail = links.filter(l => (!l.only || l.only(e)) && !(l.skip && l.skip(e))), solo = avail.find(l => lkTest(l.solo, e)), show = solo ? [solo] : avail, pri = solo || avail.find(l => lkTest(l.when, e)) || avail[0];
@@ -358,6 +358,7 @@ function runView(p) {
         ${(r.info || []).concat(dashMsg ? [dashMsg] : []).map(n => `<div class="mut" style="margin-top:10px">${esc(n)}</div>`).join("")}${dashDate ? `<p style="margin:10px 0 0"><a class="btn sm ghost" href="#/sales-dash?focus=${dashDate}">대시보드에서 보기 →</a></p>` : ""}
         ${r.notes.length ? `<h4 class="err">확인 필요</h4>` + r.notes.map(n => `<div>${esc(n)}</div>`).join("") : ""}
         ${(r.warns || []).length ? `<h4 class="err">경고 ${r.warns.length}건</h4><table>` + r.warns.map(w => `<tr><td style="white-space:normal;word-break:break-all">${esc(w.text)}</td><td style="white-space:nowrap;width:1%"><a class="btn sm" href="#/${p.id}/t/${w.ns}?new=${encodeURIComponent(w.key)}">${esc(w.label || "수정")}</a></td></tr>`).join("") + `</table>` : ""}
+        ${(r.folds || []).map(f => `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13.5px"><b>${esc(f.title)}</b> <span class="mut">목록 보기</span></summary><div class="wrap"><table>${f.rows.map(x => `<tr>${x.map((v, i) => `<td style="${i === 1 ? "white-space:normal" : "white-space:nowrap"}${i > 1 ? ";text-align:right" : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")}</table></div></details>`).join("")}
         <div id="errbox"></div></div>`;
       recordRun(p, date, specs.flatMap(i => [...$("#in_" + i.id).files].map(f => f.name)), r.out.length, r.errors.length);
       last = { pid: p.id, html, out, name, dashDate, errors: r.errors, done: {}, onlyOpen: false }; $("#res").innerHTML = html; last.tsv = tsv; last.tsvH = tsvH; last.mode = mode; bindDownload(last); bindCopy(last); renderErrs(p); toast("");
