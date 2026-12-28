@@ -56,6 +56,8 @@
     errorLinks: [{ label: "옵션매칭등록", ns: "options" }],
     errorKey: e => e.split(" · ")[0],     // 오류 문구 '옵션ID · 옵션명' 에서 옵션ID만 등록 화면으로 전달
     dashSource: { label: "로켓그로스", feeIn: [SHOP], partial: true },   // 공통 > 매출 대시보드에 함께 집계 (feeIn: 정산금에 수수료가 이미 빠져 있는 쇼핑몰, partial: 매칭 실패가 있어도 매출은 저장)
+    errorTitle: n => `⚠ 신상품 의심 ${n}건 — [DB]옵션매칭에 없던 상품명입니다`,
+    errorHelp: "신상품이면 옵션매칭등록을 눌러 등록하고 '다시 변환하기'를 누르세요. 등록 전에는 전체 매출에만 들어가고 순수익과 이카운트 결과 파일에서는 빠집니다.",
     runLabel: "매출파일 업로드",
     dbLabel: "DB관리",
     extraNs: [{ key: "master", ns: "emp-ecount/master" }],   // 이카운트 기초자료 → 품목명 채우기
@@ -76,7 +78,7 @@
     run({ rows, maps, date }) {
       const cols = rows.length ? Object.keys(rows[0]) : [];
       const col = n => cols.find(c => nrm(c) === nrm(n));
-      const c = { id: col("옵션 ID"), name: col("옵션명"), way: col("판매방식"), qty: col("판매량"),
+      const c = { id: col("옵션 ID"), name: col("옵션명"), prod: col("상품명"), way: col("판매방식"), qty: col("판매량"),
         gross: cols.find(x => /^총매출(\(|$)/.test(nrm(x))), cancel: cols.find(x => /^총취소금액(\(|$)/.test(nrm(x))) };   // O열·Q열 (대시보드 매출용)
       const miss = Object.entries({ "옵션 ID": c.id, 판매방식: c.way, 판매량: c.qty }).filter(([, v]) => !v).map(([k]) => k);
       if (miss.length) throw new Error("필수 컬럼 누락: " + miss.join(", "));
@@ -108,11 +110,17 @@
         e[3] += qty; e[4] += amt; e[5] += qty * unit + (amt - settle);
         if (!unit && qty) { e[6] = 1; noCost.add(name || code); }
       };
-      // 정산금·품목코드를 모르는 옵션: 매출에는 포함하고 순수익은 0원으로 계산 (옵션ID를 코드로 사용)
-      const unk = { ids: new Set(), amt: 0 };
+      // 미매칭 옵션 = 반품 재판매(쿠팡이 새 옵션ID를 만듦) 또는 신상품. 둘 다 전체 매출에만 넣고 순수익은 0원 (옵션ID를 코드로 사용)
+      // 구분: 상품명이 이미 등록된 상품과 같으면 반품, 처음 보는 상품명이면 신상품 의심
+      const key = v => s(v).toLowerCase().replace(/[^0-9a-z가-힣]/g, ""), prodOf = r => key(s(c.prod ? r[c.prod] : "") || s(r[c.name]).split(",")[0]);
+      const dbNames = Object.values(maps.options || {}).map(v => key(v[0])).filter(Boolean);
+      const fileNames = new Set(rows.filter(r => maps.options[s(r[c.id])]).map(prodOf));        // 쿠팡에서 상품명을 바꾼 경우: 같은 파일 안의 등록된 옵션과 비교
+      const isKnown = r => { const n = prodOf(r); return !!n && (fileNames.has(n) || dbNames.some(d => d.startsWith(n))); };
+      const back = new Map(), fresh = new Map();                                                   // 옵션ID → { name, qty, amt }
       const addUnknown = (r, id, qty) => {
-        const { g, x, amt } = net(r); if (!amt && !qty) return; sum.gross += g; sum.cancel += x; unk.ids.add(id); unk.amt += amt;
-        let e = sale.get("opt" + id); if (!e) sale.set("opt" + id, e = [SHOP, "opt" + id, s(r[c.name]) || id, 0, 0, 0, 1]);
+        const { g, x, amt } = net(r); if (!amt && !qty) return; sum.gross += g; sum.cancel += x;
+        const known = isKnown(r), box = known ? back : fresh, b = box.get(id) || { name: s(r[c.name]), qty: 0, amt: 0 }; b.qty += qty; b.amt += amt; box.set(id, b);
+        let e = sale.get("opt" + id); if (!e) sale.set("opt" + id, e = [SHOP, "opt" + id, (known ? "[반품] " : "") + (s(r[c.name]) || id), 0, 0, 0, known ? 0 : 1]);
         e[3] += qty; e[4] += amt; e[5] += amt;
       };
       for (const r of rows) {
@@ -125,7 +133,7 @@
         if (s(r[c.way]) === "판매자배송" || q === 0) { skipped++; continue; }
         if (isNaN(q)) { notes.push(`판매량을 읽을 수 없어 제외: ${id}`); continue; }
         const o = maps.options[id];
-        if (!o) { errors.add(`${id} · ${s(r[c.name])}`); if (canDash) addUnknown(r, id, q); continue; }
+        if (!o) { if (!isKnown(r)) errors.add(`${id} · ${s(r[c.name])}`); addUnknown(r, id, q); continue; }
         const [, dbPrice, code, settleS, bundleS] = o, settle = num(settleS);
         if (canDash && (!s(code) || isNaN(settle))) addUnknown(r, id, q);
         if (!s(code) || isNaN(settle)) { if (!bad.has(id)) { bad.add(id); notes.push(`옵션 ${id}: [DB]옵션매칭에 이카운트 품목코드 또는 정산금이 비어 있어 제외했습니다.`); } continue; }
@@ -150,13 +158,16 @@
       }
       const W = n => Math.round(n).toLocaleString() + "원";
       if (!canDash) notes.push("'총 매출(원)' 또는 '총 취소 금액(원)' 열이 없어 매출 대시보드에는 저장하지 않았습니다.");
-      if (unk.ids.size) notes.push(`매칭되지 않은 옵션 ${unk.ids.size}개(${W(unk.amt)})는 대시보드 매출에는 포함하고 순수익은 0원으로 계산했습니다. 옵션을 등록하고 다시 변환하면 순수익까지 반영됩니다.`);
+      const amtOf = m => [...m.values()].reduce((t, x) => t + x.amt, 0), folds = [];
+      if (back.size) folds.push({ title: `반품 재판매 ${back.size}개 옵션 · ${W(amtOf(back))} (전체 매출에만 반영, 순수익·이카운트 제외)`,
+        rows: [...back].sort((a, b) => b[1].amt - a[1].amt).map(([id, x]) => [id, x.name, x.qty + "개", W(x.amt)]) });
+      if (fresh.size) notes.push(`신상품으로 의심되는 옵션 ${fresh.size}개(${W(amtOf(fresh))})가 있습니다. 아래 목록을 확인해 주세요.`);
       if (canDash && noCost.size) notes.push(`입고단가가 없거나 0인 품목 ${noCost.size}개는 원가 0으로 계산되어 대시보드 순수익이 실제보다 높게 나옵니다: ${[...noCost].slice(0, 6).join(", ")}${noCost.size > 6 ? " 외" : ""}`);
       out.sort((a, b) => b[12] - a[12]);                                                        // 수량 많은 순 (같으면 입력 순서)
       if (!Object.keys(maps.promos || {}).length) notes.push("[DB]프로모션이 비어 있어 프로모션 차감 없이 기본 정산금으로 계산했습니다.");
       const info = [`프로모션 적용 ${applied}행 (정산일 기준 승인완료·진행중·종료 프로모션 ${promo.size}개 옵션${[...promo.values()].filter(x => x.ended).length ? ` · 그중 종료된 프로모션 ${[...promo.values()].filter(x => x.ended).length}개 옵션` : ""}) · 제외 ${skipped}행(판매자배송 또는 판매량 0)`];
       if (canDash) info.push(`대시보드 매출 ${W(sum.gross - sum.cancel)} = 총 매출 ${W(sum.gross)} − 취소 ${W(sum.cancel)} · 이카운트 정산금 ${W(sum.settle)}`);
-      return { stats: canDash ? { sales: [...sale.values()], ship: [] } : null, headers: H, out, errors: [...errors], notes, warns, info, numFmt: { 10: "0" } };
+      return { folds, stats: canDash ? { sales: [...sale.values()], ship: [] } : null, headers: H, out, errors: [...errors], notes, warns, info, numFmt: { 10: "0" } };
     },
   });
 })();
