@@ -6,6 +6,7 @@
   const nrm = v => s(v).replace(/\s+/g, "");
   const H = ["일자","순번","거래처코드","거래처명","담당자","출하창고","거래유형","통화","환율","미수금","품목코드","품목명","수량","단가","외화금액","공급가액","부가세"];
   const DEFAULTS = [["거래처코드", "00335"], ["담당자", "00001"], ["출하창고", "00267"]];   // [설정] 화면에서 바꿀 수 있는 기본값
+  const SHOP = "쿠팡 로켓그로스";                                                              // 매출 대시보드에 표시되는 쇼핑몰 이름
   const OK_STATUS = ["승인완료", "진행중", "종료"];                                              // 이 상태의 프로모션만 적용 (종료된 프로모션도 과거 정산일이면 적용)
   const day = t => { const m = s(t).match(/(\d{4})\.(\d{2})\.(\d{2})/); return m ? m[1] + m[2] + m[3] : ""; };   // '2026.11.23(월) 07:00' → '20261123'
 
@@ -54,6 +55,7 @@
     outputName: d => `${d}_이카운트웹자료올리기.xlsx`,
     errorLinks: [{ label: "옵션매칭등록", ns: "options" }],
     errorKey: e => e.split(" · ")[0],     // 오류 문구 '옵션ID · 옵션명' 에서 옵션ID만 등록 화면으로 전달
+    dashSource: { label: "로켓그로스", feeIn: [SHOP], partial: true },   // 공통 > 매출 대시보드에 함께 집계 (feeIn: 정산금에 수수료가 이미 빠져 있는 쇼핑몰, partial: 매칭 실패가 있어도 매출은 저장)
     runLabel: "매출파일 업로드",
     dbLabel: "DB관리",
     extraNs: [{ key: "master", ns: "emp-ecount/master" }],   // 이카운트 기초자료 → 품목명 채우기
@@ -74,7 +76,8 @@
     run({ rows, maps, date }) {
       const cols = rows.length ? Object.keys(rows[0]) : [];
       const col = n => cols.find(c => nrm(c) === nrm(n));
-      const c = { id: col("옵션 ID"), name: col("옵션명"), way: col("판매방식"), qty: col("판매량") };
+      const c = { id: col("옵션 ID"), name: col("옵션명"), way: col("판매방식"), qty: col("판매량"),
+        gross: cols.find(x => /^총매출(\(|$)/.test(nrm(x))), cancel: cols.find(x => /^총취소금액(\(|$)/.test(nrm(x))) };   // O열·Q열 (대시보드 매출용)
       const miss = Object.entries({ "옵션 ID": c.id, 판매방식: c.way, 판매량: c.qty }).filter(([, v]) => !v).map(([k]) => k);
       if (miss.length) throw new Error("필수 컬럼 누락: " + miss.join(", "));
 
@@ -93,13 +96,38 @@
 
       const errors = new Set(), notes = [], warns = [], out = []; let skipped = 0, applied = 0;
       const warned = new Set(), bad = new Set(), noName = new Set();
+      // ---- 매출 대시보드 집계 (이카운트 행은 정산금 기준 그대로, 대시보드 매출만 총 매출 − 취소금액) ----
+      const canDash = !!(c.gross && c.cancel), sale = new Map(), noCost = new Set();
+      const sum = { gross: 0, cancel: 0, settle: 0 };
+      const net = r => { const g = num(r[c.gross]) || 0, x = Math.abs(num(r[c.cancel]) || 0); return { g, x, amt: g - x }; };   // 취소금액은 파일에 마이너스로 들어옴
+      const addSale = (r, code, name, qty, settle) => {
+        const { g, x, amt } = net(r); sum.gross += g; sum.cancel += x; sum.settle += settle;
+        const m = (maps.master || {})[code], u = m ? num(m[1]) : NaN, unit = u > 0 ? u : 0;
+        let e = sale.get(code); if (!e) sale.set(code, e = [SHOP, code, name, 0, 0, 0, 0]);
+        // 순수익 = 정산금 − 입고단가. 대시보드는 '매출 − 원가'로 계산하므로 (매출 − 정산금)을 원가 칸에 함께 넣음
+        e[3] += qty; e[4] += amt; e[5] += qty * unit + (amt - settle);
+        if (!unit && qty) { e[6] = 1; noCost.add(name || code); }
+      };
+      // 정산금·품목코드를 모르는 옵션: 매출에는 포함하고 순수익은 0원으로 계산 (옵션ID를 코드로 사용)
+      const unk = { ids: new Set(), amt: 0 };
+      const addUnknown = (r, id, qty) => {
+        const { g, x, amt } = net(r); if (!amt && !qty) return; sum.gross += g; sum.cancel += x; unk.ids.add(id); unk.amt += amt;
+        let e = sale.get("opt" + id); if (!e) sale.set("opt" + id, e = [SHOP, "opt" + id, s(r[c.name]) || id, 0, 0, 0, 1]);
+        e[3] += qty; e[4] += amt; e[5] += amt;
+      };
       for (const r of rows) {
         const id = s(r[c.id]), q = num(r[c.qty]);
+        if (canDash && s(r[c.way]) !== "판매자배송" && q === 0 && net(r).amt === 0) { sum.gross += net(r).g; sum.cancel += net(r).x; }   // 판매와 취소가 상쇄된 행
+        else if (canDash && s(r[c.way]) !== "판매자배송" && q === 0) {          // 판매량 0인데 금액이 남은 행도 매출에는 반영
+          const o = maps.options[id], cd = o && s(o[2]);
+          if (cd) addSale(r, cd, s(((maps.master || {})[cd] || [])[0]) || s(r[c.name]), 0, 0); else addUnknown(r, id, 0);
+        }
         if (s(r[c.way]) === "판매자배송" || q === 0) { skipped++; continue; }
         if (isNaN(q)) { notes.push(`판매량을 읽을 수 없어 제외: ${id}`); continue; }
         const o = maps.options[id];
-        if (!o) { errors.add(`${id} · ${s(r[c.name])}`); continue; }
+        if (!o) { errors.add(`${id} · ${s(r[c.name])}`); if (canDash) addUnknown(r, id, q); continue; }
         const [, dbPrice, code, settleS, bundleS] = o, settle = num(settleS);
+        if (canDash && (!s(code) || isNaN(settle))) addUnknown(r, id, q);
         if (!s(code) || isNaN(settle)) { if (!bad.has(id)) { bad.add(id); notes.push(`옵션 ${id}: [DB]옵션매칭에 이카운트 품목코드 또는 정산금이 비어 있어 제외했습니다.`); } continue; }
         const bn = num(bundleS), bundle = bn > 0 ? Math.trunc(bn) : 1;
         let final = settle; const p = promo.get(id);
@@ -118,11 +146,17 @@
         row[10] = /^[1-9]\d{8,}$/.test(s(code)) ? Number(code) : s(code);      // 바코드(숫자)는 숫자 셀, 그 외는 문자
         row[12] = M; row[13] = N; row[15] = P; row[16] = Q;
         out.push(row);
+        if (canDash) addSale(r, s(code), row[11] || s(r[c.name]), M, M * N);
       }
+      const W = n => Math.round(n).toLocaleString() + "원";
+      if (!canDash) notes.push("'총 매출(원)' 또는 '총 취소 금액(원)' 열이 없어 매출 대시보드에는 저장하지 않았습니다.");
+      if (unk.ids.size) notes.push(`매칭되지 않은 옵션 ${unk.ids.size}개(${W(unk.amt)})는 대시보드 매출에는 포함하고 순수익은 0원으로 계산했습니다. 옵션을 등록하고 다시 변환하면 순수익까지 반영됩니다.`);
+      if (canDash && noCost.size) notes.push(`입고단가가 없거나 0인 품목 ${noCost.size}개는 원가 0으로 계산되어 대시보드 순수익이 실제보다 높게 나옵니다: ${[...noCost].slice(0, 6).join(", ")}${noCost.size > 6 ? " 외" : ""}`);
       out.sort((a, b) => b[12] - a[12]);                                                        // 수량 많은 순 (같으면 입력 순서)
       if (!Object.keys(maps.promos || {}).length) notes.push("[DB]프로모션이 비어 있어 프로모션 차감 없이 기본 정산금으로 계산했습니다.");
       const info = [`프로모션 적용 ${applied}행 (정산일 기준 승인완료·진행중·종료 프로모션 ${promo.size}개 옵션${[...promo.values()].filter(x => x.ended).length ? ` · 그중 종료된 프로모션 ${[...promo.values()].filter(x => x.ended).length}개 옵션` : ""}) · 제외 ${skipped}행(판매자배송 또는 판매량 0)`];
-      return { headers: H, out, errors: [...errors], notes, warns, info, numFmt: { 10: "0" } };
+      if (canDash) info.push(`대시보드 매출 ${W(sum.gross - sum.cancel)} = 총 매출 ${W(sum.gross)} − 취소 ${W(sum.cancel)} · 이카운트 정산금 ${W(sum.settle)}`);
+      return { stats: canDash ? { sales: [...sale.values()], ship: [] } : null, headers: H, out, errors: [...errors], notes, warns, info, numFmt: { 10: "0" } };
     },
   });
 })();
