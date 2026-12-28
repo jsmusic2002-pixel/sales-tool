@@ -1,8 +1,8 @@
 // =====================================================================
 // 대시보드 [상세] 탭 — 쇼핑몰·기간을 골라 매출/순수익/판매 수량 흐름과 상품별 판매 현황을 자세히 봅니다.
-//  - 저장된 일별 집계(lookup "<플러그인>/sales")만 사용 → DB 변경 없음
+//  - 저장된 일별 집계(lookup "<플러그인>/sales", 매출처별)만 사용 → DB 변경 없음
 //  - 순수익 = 매출(택배비 포함) × (1 − 쇼핑몰 수수료율) − 원가   (기존 대시보드와 같은 계산, 원가가 저장된 날만)
-//  - app.js 의 dashView 를 감싸서 [요약 | 상세] 탭을 붙입니다.  주소: #/<플러그인>/dash?tab=detail
+//  - app.js 의 dashView 를 감싸서 [요약 | 상세] 탭을 붙입니다.  주소: #/sales-dash?tab=detail
 // index.html 의 app.js 아래에 <script src="dash-detail.js"></script>
 // =====================================================================
 (() => {
@@ -62,7 +62,8 @@
   const S = { sig: "", shops: null, from: 0, to: 0, unit: "d", met: "s", cmp: true, stk: false, sort: "s", dir: -1, q: "", flt: "all", sel: null, limit: 30 };
   let M = null, TIP = { main: [], drill: [] }, ROOT = null, tipEl = null;
 
-  function build(rows, rates, weekStart) {
+  function build(rows, rates, weekStart, feeIn) {
+    const noFee = new Set(feeIn || []);
     const byDay = new Map(), total = new Map();
     for (const r of rows || []) {
       const s = r.v && r.v[0]; if (!s || !Array.isArray(s.sales)) continue;
@@ -77,7 +78,7 @@
     }
     const days = [...byDay.keys()].sort((a, b) => a - b);
     const shops = [...total.keys()].sort((a, b) => total.get(b) - total.get(a));
-    return { byDay, min: days[0], max: days[days.length - 1], shops, weekStart, rates: rates || {},
+    return { noFee, byDay, min: days[0], max: days[days.length - 1], shops, weekStart, rates: rates || {},
       color: s => PAL[shops.indexOf(s)] || "#64748b", rate: s => Number(rates && rates[s]) || 0 };
   }
   // 기간 합계 — code 를 주면 그 상품만
@@ -87,7 +88,7 @@
       const d = M.byDay.get(ms); if (!d) continue; r.n++; if (d.hasCost) r.pn++;
       for (const x of d.p) {
         if (!shops.has(x.s) || (code && x.c !== code)) continue;
-        r.amt += x.a; r.qty += x.q; if (x.a && !M.rate(x.s)) r.norate.add(x.s);
+        r.amt += x.a; r.qty += x.q; if (x.a && !M.rate(x.s) && !M.noFee.has(x.s)) r.norate.add(x.s);
         if (d.hasCost) { r.g += x.a; r.pf += x.a * (1 - M.rate(x.s) / 100) - x.k; if (x.u) r.unk += x.a; }
       }
       if (!code) for (const x of d.t) {
@@ -286,15 +287,15 @@ ${shopsSel.size ? `${tiles}
   const hideTip = () => { if (tipEl) tipEl.style.display = "none"; };
 
   // ---------- 진입 ----------
-  const tabsHtml = (p, on) => `<div class="dd-tabs dd"><a href="#/${H(p.id)}/dash" class="${on === "sum" ? "on" : ""}">요약</a><a href="#/${H(p.id)}/dash?tab=detail" class="${on === "detail" ? "on" : ""}">상세</a></div>`;
+  const tabsHtml = (p, on) => `<div class="dd-tabs dd"><a href="#/sales-dash" class="${on === "sum" ? "on" : ""}">요약</a><a href="#/sales-dash?tab=detail" class="${on === "detail" ? "on" : ""}">상세</a></div>`;
   async function mount(p, root) {
     injectCss(); ROOT = root; root.classList.add("dd");
     try {
       const rates = {};
       if (p.dashRates) for (const r of await fetchNs(`${p.id}/${p.dashRates.ns}`)) rates[r.k] = Number(r.v[p.dashRates.index]) || 0;
-      const rows = await fetchRecent(`${p.id}/sales`, 400);
+      const { rows, feeIn } = await loadSales(400);
       if (ROOT !== root) return;   // 그 사이 다른 화면으로 이동
-      M = build(rows, rates, p.weekStartDay ?? 5);
+      M = build(rows, rates, p.weekStartDay ?? 5, feeIn);
       if (!M.byDay.size) { root.innerHTML = `<div class="card">저장된 집계가 없습니다.</div>`; return; }
       const sig = p.id + "|" + M.min + "|" + M.max + "|" + M.shops.join(",");
       if (S.sig !== sig) { Object.assign(S, { sig, shops: new Set(M.shops), sel: null, limit: 30, q: "", flt: "all" }); preset("30"); }
@@ -308,12 +309,13 @@ ${shopsSel.size ? `${tiles}
   window.dashView = function (p, focus) {
     if (!p || !p.dashboard) return orig.apply(this, arguments);
     const detail = /[?&]tab=detail/.test(location.hash);
+    injectCss();
     if (!detail) {
       orig.apply(this, arguments);
       const d = document.getElementById("dash"); if (d) d.insertAdjacentHTML("beforebegin", tabsHtml(p, "sum"));
       return;
     }
-    shell(p.id + "/dash", `<div class="ph"><div><h1>${esc(p.name)} · ${esc(p.dashLabel || "대시보드")}</h1></div><div class="act"><a class="btn w" href="#/${p.id}/run">파일 업로드</a></div></div>${tabsHtml(p, "detail")}<div id="dd-root"><div class="card mut">불러오는 중...</div></div>`);
+    shell("sales-dash", `<div class="ph"><div><h1>매출 대시보드</h1></div><div class="act">${dashUploads()}</div></div>${tabsHtml(p, "detail")}<div id="dd-root"><div class="card mut">불러오는 중...</div></div>`);
     mount(p, document.getElementById("dd-root"));
   };
   window.DashDetail = { build };   // 테스트용

@@ -18,6 +18,18 @@ const fetchRecent = async (ns, n) => {   // 최신 날짜부터 n개 (대시보�
   if (error) throw error;
   return data;
 };
+// 매출 대시보드: 매출처(플레이오토·로켓그로스)별로 따로 저장된 하루 집계를 날짜별로 합침 → { rows, sources, feeIn }
+const loadSales = async n => {
+  const src = PLUGINS.filter(p => p.dashSource), got = await Promise.all(src.map(p => fetchRecent(`${p.id}/sales`, n))), by = new Map();
+  got.forEach((rows, i) => rows.forEach(r => { const v = r.v && r.v[0]; if (v && Array.isArray(v.sales)) { if (!by.has(r.k)) by.set(r.k, []); by.get(r.k).push({ i, v }); } }));
+  const costed = v => v.sales.some(x => x.length > 5);
+  const rows = [...by].map(([k, list]) => {
+    const cost = list.every(x => costed(x.v) || !x.v.sales.length);   // 원가가 저장되지 않은 매출처가 섞인 날은 순수익을 계산하지 않음(원가 0으로 부풀려지지 않게)
+    return { k, v: [{ sales: list.flatMap(x => cost ? x.v.sales : x.v.sales.map(s => s.slice(0, 5))), ship: list.flatMap(x => x.v.ship || []) }] };
+  });
+  return { rows, feeIn: src.flatMap(p => p.dashSource.feeIn || []), sources: src.map((p, i) => ({ id: p.id, label: p.dashSource.label, days: got[i].map(r => r.k) })) };
+};
+window.loadSales = loadSales;
 const toast = (m, bad) => { const t = $("#toast"); if (t) t.innerHTML = m ? `<div class="toast ${bad ? "bad" : ""}">${esc(m)}</div>` : ""; };
 
 // ---------- 로그인 ----------
@@ -36,7 +48,8 @@ function loginView(msg = "") {
 // ---------- 레이아웃 ----------
 function shell(active, body) {
   const mainT = PLUGINS.flatMap(p => p.tables.filter(t => t.main).map(t => ({ p, t })));   // 모든 프로그램이 같이 쓰는 표 → 맨 위 '메인DB' 메뉴
-  const mainNav = mainT.length ? `<div class="grp">공통</div><div class="maindb"><div class="mh"><span>★</span><span class="lb">메인DB</span><i>공통</i></div>` + mainT.map(({ p, t }) => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}" title="${esc(t.title)}"><span>${esc(t.title)}</span><small>${esc(t.mainNote || "")}</small></a>`).join("") + `</div>` : "";
+  const dashNav = PLUGINS.some(p => p.dashboard) ? `<a class="rw ${active === "sales-dash" ? "on" : ""}" href="#/sales-dash" title="매출 대시보드"><span class="ic">📊</span><span class="lb">매출 대시보드</span></a>` : "";   // 모든 매출을 모아 보는 화면 → 공통
+  const mainNav = mainT.length ? `<div class="grp">공통</div>${dashNav}<div class="maindb"><div class="mh"><span>★</span><span class="lb">메인DB</span><i>공통</i></div>` + mainT.map(({ p, t }) => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}" title="${esc(t.title)}"><span>${esc(t.title)}</span><small>${esc(t.mainNote || "")}</small></a>`).join("") + `</div>` : "";
   // 담당자별 섹션 (새 프로그램을 추가하면 아래 items 에 플러그인 id 와 메뉴 이름만 넣으면 됩니다)
   const SECTIONS = [
     { title: "이준의", icon: "준", items: [["emp-ecount", "플레이오토 (EMP)"], ["coupang-ecount", "쿠팡 (로켓그로스)"], ["coupang-rocket-ecount", "쿠팡 (로켓배송)"]] },
@@ -46,17 +59,15 @@ function shell(active, body) {
   const extra = PLUGINS.filter(p => !listed.has(p.id));
   const secs = extra.length ? [...SECTIONS, { title: "기타", icon: "…", items: extra.map(p => [p.id, p.name]) }] : SECTIONS;
   const shut = new Set(JSON.parse(localStorage.getItem("sbShut") || "[]"));
-  const idx = [{ l: "재고 알림 대시보드", g: "홈", h: "#/home" }];   // Ctrl+K 검색 목록
+  const idx = [{ l: "재고 알림 대시보드", g: "홈", h: "#/home" }, { l: "매출 대시보드", g: "공통", h: "#/sales-dash" }];   // Ctrl+K 검색 목록
   mainT.forEach(({ p, t }) => idx.push({ l: t.title, g: "메인DB", h: `#/${p.id}/t/${t.ns}` }));
   const progNav = (p, label, n) => {
     const mine = active.startsWith(p.id + "/"), tbls = p.tables.filter(t => !t.main);
     idx.push({ l: label + " · 파일 업로드", g: "변환", h: `#/${p.id}/run` });
-    if (p.dashboard) idx.push({ l: label + " · " + (p.dashLabel || "대시보드"), g: "변환", h: `#/${p.id}/dash` });
     tbls.forEach(t => idx.push({ l: label + " · " + t.title, g: "DB 관리", h: `#/${p.id}/t/${t.ns}` }));
     const head = `<a class="prog ${mine ? "on" : ""}" href="#/${p.id}/run" data-pid="${p.id}" title="${esc(label)}"><span class="d"></span><span class="lb">${esc(label)}</span><span class="st pill mut" data-st>…</span></a>`;
     if (!mine) return head;
     return head + `<div class="open"><a class="sub ${active === p.id + "/run" ? "on" : ""}" href="#/${p.id}/run">파일 업로드</a>
-      ${p.dashboard ? `<a class="sub ${active === p.id + "/dash" ? "on" : ""}" href="#/${p.id}/dash">${esc(p.dashLabel || "대시보드")}</a>` : ""}
       ${tbls.length ? `<div class="sub" style="cursor:default">${esc(p.dbLabel || "DB 관리")}<span class="r pill mut">${tbls.length}</span></div><div class="chips2">${tbls.map(t => `<a href="#/${p.id}/t/${t.ns}" class="${active === p.id + "/t/" + t.ns ? "on" : ""}" title="${esc(t.title)}">${esc(t.title)}</a>`).join("")}</div>` : ""}</div>`;
   };
   const nav = `<div class="grp">이카운트 매출 변환</div>` + secs.map((sec, n) => {
@@ -273,7 +284,7 @@ function runView(p) {
   const dbT = p.tables.find(t => !t.main);
   const inputs = p.inputs || [{ id: "file", label: p.input }];
   shell(p.id + "/run", `<div class="ph"><div><h1>${esc(p.name)}</h1><div class="sub"><span>${esc(p.name)} 파일을 이카운트 웹자료올리기 양식으로 변환합니다</span><span>🔒 파일은 이 컴퓨터에서만 처리돼요</span></div></div>
-    <div class="act">${p.dashboard ? `<a class="btn w" href="#/${p.id}/dash">${esc(p.dashLabel || "대시보드")}</a>` : ""}${dbT ? `<a class="btn w" href="#/${p.id}/t/${dbT.ns}">${esc(p.dbLabel || "DB 관리")}</a>` : ""}</div></div>
+    <div class="act">${p.dashboard ? `<a class="btn w" href="#/sales-dash">매출 대시보드</a>` : ""}${dbT ? `<a class="btn w" href="#/${p.id}/t/${dbT.ns}">${esc(p.dbLabel || "DB 관리")}</a>` : ""}</div></div>
     <div class="runlay"><div class="runmain"><div class="card p0">
       <div class="step"><div class="no">1</div><div style="flex:1">${inputs.map(i => `<h4>${esc(i.label)}</h4>
         <label class="drop" data-for="in_${i.id}"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span class="fn">선택된 파일 없음</span></label>
@@ -328,7 +339,7 @@ function runView(p) {
       const r = p.run({ rows, inputs, maps, date });
       let dashDate = null, dashMsg = "";
       if (r.stats) {
-        if (r.errors.length) dashMsg = "매칭 실패 품목을 모두 등록하고 다시 변환하면 매출 대시보드에 반영됩니다.";
+        if (r.errors.length && !(p.dashSource && p.dashSource.partial)) dashMsg = "매칭 실패 품목을 모두 등록하고 다시 변환하면 매출 대시보드에 반영됩니다.";
         else {
           const { error } = await sb.from("lookup").upsert({ ns: `${p.id}/sales`, k: date, v: [r.stats] });   // 같은 날짜는 덮어씀
           if (error) dashMsg = "대시보드 저장에 실패했습니다: " + error.message;
@@ -344,7 +355,7 @@ function runView(p) {
       const xlHead = '<h3 style="margin-top:0" class="ok">변환 완료 · ' + r.out.length + '행</h3><button id="dl">' + esc(name) + ' 받기</button>';
       const ecHead = '<h3 style="margin-top:0" class="ok">변환 완료 · ' + r.out.length + '행 <span id="cpst" class="mut" style="font-size:13px;font-weight:500"></span></h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="cpy">📋 다시 복사</button><button id="cpyh" class="sub">머리글 포함해서 복사</button><button id="dl" class="sub">' + esc(name) + ' 받기</button></div><div class="mut" style="margin-top:8px">이카운트 웹 자료올리기 화면에서 Ctrl+V 로 붙여넣으세요. (머리글 제외 · ' + r.headers.length + '열)</div>';
       const html = `<div class="card">${mode === "ec" ? ecHead : xlHead}
-        ${(r.info || []).concat(dashMsg ? [dashMsg] : []).map(n => `<div class="mut" style="margin-top:10px">${esc(n)}</div>`).join("")}${dashDate && p.dashboard ? `<p style="margin:10px 0 0"><a class="btn sm ghost" href="#/${p.id}/dash?focus=${dashDate}">대시보드에서 보기 →</a></p>` : ""}
+        ${(r.info || []).concat(dashMsg ? [dashMsg] : []).map(n => `<div class="mut" style="margin-top:10px">${esc(n)}</div>`).join("")}${dashDate ? `<p style="margin:10px 0 0"><a class="btn sm ghost" href="#/sales-dash?focus=${dashDate}">대시보드에서 보기 →</a></p>` : ""}
         ${r.notes.length ? `<h4 class="err">확인 필요</h4>` + r.notes.map(n => `<div>${esc(n)}</div>`).join("") : ""}
         ${(r.warns || []).length ? `<h4 class="err">경고 ${r.warns.length}건</h4><table>` + r.warns.map(w => `<tr><td style="white-space:normal;word-break:break-all">${esc(w.text)}</td><td style="white-space:nowrap;width:1%"><a class="btn sm" href="#/${p.id}/t/${w.ns}?new=${encodeURIComponent(w.key)}">${esc(w.label || "수정")}</a></td></tr>`).join("") + `</table>` : ""}
         <div id="errbox"></div></div>`;
@@ -410,13 +421,14 @@ async function metaPanel(p, onlyRuns) {
   window.addEventListener("hashchange", save, { once: true });
 }
 async function showDash(p, focus) {   // 저장된 최근 집계를 불러와 대시보드를 그림
-  const host = $("#dash"); if (!host) return;
+  const host = $("#dash"); if (!host || !p.dashboard) return;
   try {
     const rates = {};   // 쇼핑몰별 수수료율(%) — 플러그인의 dashRates 설정(표 이름, 값 위치) 기준
     if (p.dashRates) for (const r of await fetchNs(`${p.id}/${p.dashRates.ns}`)) rates[r.k] = Number(r.v[p.dashRates.index]) || 0;
-    Dashboard.mount(host, await fetchRecent(`${p.id}/sales`, 150), { weekStart: p.weekStartDay ?? 5, focus, rates,
-    onDelete: async k => {   // 날짜별 집계 삭제 후 대시보드 새로고침
-      const { error } = await sb.from("lookup").delete().eq("ns", `${p.id}/sales`).eq("k", k);
+    const { rows, sources, feeIn } = await loadSales(150);
+    Dashboard.mount(host, rows, { weekStart: p.weekStartDay ?? 5, focus, rates, sources, feeIn,
+    onDelete: async (k, srcId) => {   // 날짜·매출처별 집계 삭제 후 대시보드 새로고침
+      const { error } = await sb.from("lookup").delete().eq("ns", `${srcId}/sales`).eq("k", k);
       if (error) throw error; toast(`${k} 집계를 삭제했습니다.`); await showDash(p);
     } }); }
   catch (e) { host.textContent = "대시보드를 불러오지 못했습니다: " + (e.message || e); }
@@ -615,8 +627,9 @@ async function tableView(p, t, q) {
 }
 
 // ---------- 대시보드 (변환 없이 언제든 열람) ----------
+const dashUploads = () => PLUGINS.filter(x => x.dashSource).map(x => `<a class="btn w" href="#/${x.id}/run">${esc(x.dashSource.label)} 업로드</a>`).join("");
 function dashView(p, focus) {
-  shell(p.id + "/dash", `<div class="ph"><div><h1>${esc(p.name)} · ${esc(p.dashLabel || "대시보드")}</h1></div><div class="act"><a class="btn w" href="#/${p.id}/run">파일 업로드</a></div></div><div id="dash"><div class="card mut">불러오는 중...</div></div>`);
+  shell("sales-dash", `<div class="ph"><div><h1>매출 대시보드</h1></div><div class="act">${dashUploads()}</div></div><div id="dash"><div class="card mut">불러오는 중...</div></div>`);
   showDash(p, focus);
 }
 
@@ -629,6 +642,7 @@ async function route() {
   const [path, q = ""] = location.hash.slice(2).split("?"), [pid, kind, ns] = path.split("/");
   const p = PLUGINS.find(x => x.id === pid) || PLUGINS[0];
   if (kind === "t" && p.tables.some(t => t.ns === ns)) return tableView(p, p.tables.find(t => t.ns === ns), q);
+  if (pid === "sales-dash") return dashView(PLUGINS.find(x => x.dashboard), new URLSearchParams(q).get("focus") || undefined);   // 공통 > 매출 대시보드
   if (kind === "dash" && p.dashboard) return dashView(p, new URLSearchParams(q).get("focus") || undefined);
   runView(p);
 }

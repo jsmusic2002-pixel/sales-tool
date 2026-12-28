@@ -39,6 +39,7 @@
 .tiles{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.tile{flex:1 1 150px;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
 .viz-root .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.viz-root .seg button{background:none;color:var(--tx);border:0;border-radius:0;padding:5px 14px;font-size:13px}.viz-root .seg button[aria-pressed=true]{background:var(--v-s1);color:#fff;font-weight:600}
 .viz-pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}.viz-pick b{font-size:13.5px}.viz-pick input[type=date]{padding:5px 8px;font:inherit}.viz-pick button{background:none;color:var(--tx);border:1px solid var(--line);padding:5px 11px;font-size:13px}.viz-pick button:disabled{opacity:.35;cursor:default}.viz-pick button.pri{background:var(--v-s1,#2a76d6);border-color:transparent;color:#fff}.viz-pick .msg{font-size:12.5px;color:var(--mut)}
+.viz-pick .brk{flex-basis:100%;height:0;border-top:1px dashed var(--line);margin:2px 0}.viz-pick .warn{flex-basis:100%;display:flex;gap:4px 14px;flex-wrap:wrap;font-size:13px;background:#fff4e5;color:#8a4b00;border:1px solid #f3c98b;border-radius:8px;padding:8px 12px}.viz-pick .warn b{font-size:13px}.viz-pick .til{color:var(--mut)}
 .viz-chk{display:flex;gap:5px;align-items:center;font-size:12.5px;color:var(--mut);cursor:pointer;margin-right:6px}.viz-chk input{margin:0}
 .tile .l.sm{font-size:12px;margin-top:2px}.tile .l{font-size:12.5px;color:var(--mut)}.tile .v{font-size:22px;font-weight:600;margin-top:2px}
 .viz-manage{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}.viz-manage summary{cursor:pointer;font-size:13.5px;color:var(--mut)}.viz-manage button.del{background:none;border:1px solid var(--line);color:#c0392b;padding:2px 10px;font-size:12.5px}.viz-manage td.n,.viz-manage th.n{text-align:right}
@@ -137,7 +138,7 @@
     const weekStart = opts.weekStart ?? 5;                        // 0=일 … 5=금 … 6=토
     const days = new Map();
     for (const r of rows || []) { const s = r.v && r.v[0]; if (s && Array.isArray(s.sales)) days.set(r.k, { sales: s.sales, ship: s.ship || [], hasCost: s.sales.some(x => x.length > 5) }); }
-    const rates = opts.rates || {}, rate = s => Number(rates[s]) || 0;
+    const rates = opts.rates || {}, rate = s => Number(rates[s]) || 0, noFee = new Set(opts.feeIn || []), sources = opts.sources || [];
     host.replaceChildren();
     if (!days.size) return host.append(h("div", { class: "card" }, "저장된 집계가 없습니다."));
 
@@ -171,7 +172,7 @@
       for (const [s, v] of r.shops) {
         const fee = v.g * rate(s) / 100; v.profit = Math.round(v.g - fee - v.cost - v.sc);
         if (shop && s !== shop) continue;
-        r.profit += v.profit; r.g += v.g; r.unk += v.unk; if (v.amt > 0 && !rate(s)) r.norate++;
+        r.profit += v.profit; r.g += v.g; r.unk += v.unk; if (v.amt > 0 && !rate(s) && !noFee.has(s)) r.norate++;
       }
       return r;
     }
@@ -237,7 +238,7 @@
       const sec = h("section", { class: "viz-sec", "aria-label": (isDay ? "일별 " : "주간 ") + MN() + " 현황" },
         h("div", { class: "viz-top" }, h("h4", null, (isDay ? "일별 " : "주간 ") + MN() + " 현황"),
           h("span", { class: "mut" }, isDay ? `최근 ${N}일` : `최근 ${N}주 · ${DOW[weekStart]}요일 ~ ${DOW[(weekStart + 6) % 7]}요일 기준`),
-          h("div", { class: "viz-nav" }, isDay ? h("button", { type: "button", disabled: !cur.n, title: "선택한 날짜의 모든 쇼핑몰 성과를 한 장의 이미지(PNG)로 저장합니다", onclick: () => downloadDayImage(selKey) }, "전체 쇼핑몰 이미지 저장") : null, h("button", { type: "button", disabled: prevDisabled, onclick: () => shift(-1) }, "◀ 이전"), h("button", { type: "button", disabled: nextDisabled, onclick: () => shift(1) }, "다음 ▶"))),
+          h("div", { class: "viz-nav" }, isDay ? h("button", { type: "button", disabled: !cur.n, title: "선택한 날짜의 모든 쇼핑몰 성과를 한 장의 이미지(PNG)로 저장합니다", onclick: () => downloadRangeImage(selKey, selKey) }, "전체 쇼핑몰 이미지 저장") : null, h("button", { type: "button", disabled: prevDisabled, onclick: () => shift(-1) }, "◀ 이전"), h("button", { type: "button", disabled: nextDisabled, onclick: () => shift(1) }, "다음 ▶"))),
         h("div", { class: "tiles" },
           tile(isDay ? `${mdw(selMs)} 매출 (택배비 포함)` : `${md(selMs)} ~ ${md(selMs + 6 * DAY)} 매출 (택배비 포함)${cur.n < 7 ? ` · ${cur.n}/7일 집계` : ""}`, cur.n ? won(cur.amt) : "데이터 없음", shipSub(cur)),
           tile("판매 수량", cur.n ? NF.format(cur.qty) + "개" : "–"),
@@ -271,10 +272,39 @@
     // 날짜 선택: 원하는 날짜의 일별 현황과 이미지 저장 (저장된 날짜만 가능)
     const pDate = h("input", { type: "date", min: toDateStr(keys[0]), max: toDateStr(keys[keys.length - 1]), "aria-label": "조회할 날짜" });
     const pPrev = h("button", { type: "button", title: "이전 저장 날짜" }, "◀"), pNext = h("button", { type: "button", title: "다음 저장 날짜" }, "▶"), pLast = h("button", { type: "button" }, "최근 날짜");
-    const pSave = h("button", { type: "button", class: "pri", title: "선택한 날짜의 전체 쇼핑몰 현황을 이미지(PNG)로 저장합니다" }, "이 날짜 이미지 저장"), pMsg = h("span", { class: "msg" });
+    const pSave = h("button", { type: "button", class: "pri", title: "정한 기간의 전체 쇼핑몰 현황을 한 장의 이미지(PNG)로 저장합니다" }, "이미지 저장"), pMsg = h("span", { class: "msg" });
     const pSel = h("select", { "aria-label": "저장된 날짜 목록", style: "padding:5px 8px;font:inherit;max-width:190px" }, h("option", { value: "" }, "저장된 날짜에서 고르기"),
       keys.slice().reverse().map(k => h("option", { value: k }, `${toDateStr(k)} (${DOW[new Date(toMs(k)).getUTCDay()]})`)));
-    const pickBar = h("div", { class: "viz-pick" }, h("b", null, "날짜 선택"), pPrev, pDate, pNext, pSel, pLast, chkLabel, pSave, pMsg);
+    // 이미지로 저장할 기간 (처음 값은 위에서 고른 날짜 하루)
+    const now = new Date(), today = "" + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate());
+    const lim = { type: "date", min: toDateStr(keys[0]), max: toDateStr(today > keys[keys.length - 1] ? today : keys[keys.length - 1]) };
+    const iFrom = h("input", { ...lim, "aria-label": "이미지 시작 날짜" }), iTo = h("input", { ...lim, "aria-label": "이미지 종료 날짜" }), iMsg = h("span", { class: "msg" }), iWarn = h("div", { class: "warn", role: "alert" });
+    const setRange = (a, b) => { iFrom.value = toDateStr(a); iTo.value = toDateStr(b); syncRange(); };
+    const inRange = () => { const a = iFrom.value.replace(/-/g, ""), b = iTo.value.replace(/-/g, ""); return a && b && a <= b ? { a, b, ks: keys.filter(k => k >= a && k <= b), len: Math.round((toMs(b) - toMs(a)) / DAY) + 1 } : null; };
+    // 기간 안에서 매출처별로 저장되지 않은 날짜 → "12/1, 12/3~12/5 (4일)"
+    const missing = (a, b) => sources.map(s => {
+      const has = new Set(s.days), miss = [], out = [];
+      for (let m = toMs(a); m <= toMs(b); m += DAY) if (!has.has(toKey(m))) miss.push(m);
+      for (const m of miss) { const l = out[out.length - 1]; if (l && m - l[1] === DAY) l[1] = m; else out.push([m, m]); }
+      const f = m => { const d = new Date(m); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; }, t = out.map(([x, y]) => (x === y ? f(x) : `${f(x)}~${f(y)}`));
+      return { label: s.label, n: miss.length, text: t.slice(0, 6).join(", ") + (t.length > 6 ? ` 외 ${t.length - 6}곳` : "") };
+    }).filter(x => x.n);
+    function syncRange() {
+      const r = inRange(); pSave.disabled = !r || !r.ks.length;
+      iMsg.textContent = !r ? "시작일과 종료일을 확인해 주세요." : !r.ks.length ? "이 기간에는 저장된 집계가 없습니다." : r.len === 1 ? "하루" : r.ks.length < r.len ? `${r.len}일 중 ${r.ks.length}일 집계` : `${r.len}일 합계`;
+      const ms = r ? missing(r.a, r.b) : [];
+      iWarn.replaceChildren(...(ms.length ? [h("b", null, "⚠ 데이터가 입력되지 않은 매출처가 있습니다"), ...ms.map(x => h("span", null, h("b", null, x.label), ` ${x.text} (${x.n}일)`))] : []));
+      iWarn.style.display = ms.length ? "" : "none";
+    }
+    iFrom.onchange = () => { if (iFrom.value && (!iTo.value || iTo.value < iFrom.value)) iTo.value = iFrom.value; syncRange(); };
+    iTo.onchange = () => { if (iTo.value && (!iFrom.value || iFrom.value > iTo.value)) iFrom.value = iTo.value; syncRange(); };
+    const clampK = ms => toKey(Math.max(ms, toMs(keys[0]))), lastK = keys[keys.length - 1];
+    const quick = (l, f) => h("button", { type: "button", onclick: () => setRange(...f()) }, l);
+    const pickBar = h("div", { class: "viz-pick" }, h("b", null, "날짜 선택"), pPrev, pDate, pNext, pSel, pLast, pMsg, h("span", { class: "brk" }),
+      h("b", null, "이미지 기간"), iFrom, h("span", { class: "til" }, "~"), iTo,
+      quick("선택한 날", () => [st.selDay, st.selDay]), quick("최근 7일", () => [clampK(latest - 6 * DAY), lastK]), quick("이번 달", () => [clampK(toMs(lastK.slice(0, 6) + "01")), lastK]),
+      chkLabel, pSave, iMsg, iWarn);
+    let rangeFor = "";
     function gotoDay(k) {
       if (!days.has(k)) { pMsg.textContent = `${toDateStr(k)} 은(는) 저장된 집계가 없습니다. 저장된 날짜: ${keys.length}일 (${toDateStr(keys[0])} ~ ${toDateStr(keys[keys.length - 1])})`; return; }
       const ms = toMs(k), w = startOf(ms); st.selDay = k; st.selWeek = toKey(w);
@@ -287,8 +317,8 @@
     pPrev.onclick = () => { const i = keys.indexOf(st.selDay); if (i > 0) gotoDay(keys[i - 1]); };
     pNext.onclick = () => { const i = keys.indexOf(st.selDay); if (i < keys.length - 1) gotoDay(keys[i + 1]); };
     pLast.onclick = () => gotoDay(keys[keys.length - 1]);
-    pSave.onclick = () => downloadDayImage(st.selDay);
-    function syncPick() { const i = keys.indexOf(st.selDay); pDate.value = toDateStr(st.selDay); pSel.value = st.selDay; pPrev.disabled = i <= 0; pNext.disabled = i >= keys.length - 1; pLast.disabled = st.selDay === keys[keys.length - 1]; pMsg.textContent = ""; }
+    pSave.onclick = () => { const r = inRange(); if (r && r.ks.length) downloadRangeImage(r.a, r.b); };
+    function syncPick() { const i = keys.indexOf(st.selDay); pDate.value = toDateStr(st.selDay); pSel.value = st.selDay; pPrev.disabled = i <= 0; pNext.disabled = i >= keys.length - 1; pLast.disabled = st.selDay === keys[keys.length - 1]; pMsg.textContent = ""; if (rangeFor !== st.selDay) { rangeFor = st.selDay; setRange(st.selDay, st.selDay); } }
     totalCard.insertBefore(pickBar, totalGrid);
     host.replaceChildren(totalCard, card);
     function totalBlock() {
@@ -305,14 +335,17 @@
       totalGrid.replaceChildren(...parts.map(x => x.col)); parts.forEach(x => x.draw());
     }
 
-    // ---------- 일별 성과 이미지 (모든 쇼핑몰, 단톡방 공유용 PNG) ----------
-    function dayImage(selKey, withProfit) {
-      const ms = toMs(selKey), pk = toKey(ms - DAY), hasPrev = days.has(pk);
-      const all = summarize([selKey], "");
+    // ---------- 일별·기간 성과 이미지 (모든 쇼핑몰, 단톡방 공유용 PNG) ----------
+    function rangeImage(fromKey, toKey_, withProfit) {
+      const aMs = toMs(fromKey), bMs = toMs(toKey_), len = Math.round((bMs - aMs) / DAY) + 1, one = len === 1;
+      const span = (x, y) => { const o = []; for (let m = x; m <= y; m += DAY) if (days.has(toKey(m))) o.push(toKey(m)); return o; };
+      const cks = span(aMs, bMs), pks = span(aMs - len * DAY, aMs - DAY), hasPrev = pks.length > 0 && pks.length === cks.length;   // 집계된 일수가 같을 때만 비교
+      const vs = one ? "전일" : "직전 기간";
+      const all = summarize(cks, "");
       const mk = (name, s, p, total) => ({ name, s, p, total });
-      const list = [mk("전체 쇼핑몰", all, hasPrev ? summarize([pk], "") : null, true)];
+      const list = [mk("전체 쇼핑몰", all, hasPrev ? summarize(pks, "") : null, true)];
       [...all.shops].filter(([, v]) => v.amt > 0).sort((a, b) => b[1].amt - a[1].amt)
-        .forEach(([name]) => list.push(mk(name, summarize([selKey], name), hasPrev ? summarize([pk], name) : null, false)));
+        .forEach(([name]) => list.push(mk(name, summarize(cks, name), hasPrev ? summarize(pks, name) : null, false)));
       const maxAmt = Math.max(1, ...list.slice(1).map(r => r.s.amt));
       const S = 2, W = 1200, pad = 40, HEAD = 128, KPI_Y = HEAD + 24, KPI_H = 104, TBL_Y = KPI_Y + KPI_H + 30, ROW_H = 118, H = TBL_Y + 40 + list.length * ROW_H + 52;
       const cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
@@ -323,19 +356,21 @@
       const fit = (t, maxW, size, weight) => { c.font = `${weight} ${size}px ${FONT}`; if (c.measureText(t).width <= maxW) return t; let a = t; while (a.length > 1 && c.measureText(a + "…").width > maxW) a = a.slice(0, -1); return a + "…"; };
       const rr = (x, y, w, hgt, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + hgt, r); c.arcTo(x + w, y + hgt, x, y + hgt, r); c.arcTo(x, y + hgt, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
       const pct = (cur, prev) => (!prev || !(prev > 0) ? null : Math.round((cur - prev) / prev * 100));
-      const deltaTxt = v => (v == null ? "전일 –" : v > 0 ? `전일 ▲ ${v}%` : v < 0 ? `전일 ▼ ${-v}%` : "전일 0%");
+      const deltaTxt = v => (v == null ? `${vs} –` : v > 0 ? `${vs} ▲ ${v}%` : v < 0 ? `${vs} ▼ ${-v}%` : `${vs} 0%`);
       const deltaCol = v => (v == null || v === 0 ? MUT : v > 0 ? UP : DOWN);
       const shipTxt = s => `택배비 포함 ${NF.format(s.shipN)}건 · ${won(s.ship)}`;
       const margin = s => (s.g > 0 ? Math.round(s.profit / s.g * 1000) / 10 : 0);
       c.fillStyle = "#ffffff"; c.fillRect(0, 0, W, H);
       // 머리띠
       c.fillStyle = NAVY; c.fillRect(0, 0, W, HEAD);
-      txt("일별 매출 현황", pad, 62, 34, 700, "#ffffff");
-      const d = new Date(ms); txt(`${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${DOW[d.getUTCDay()]})`, W - pad, 62, 26, 600, "#ffffff", "right");
+      txt(one ? "일별 매출 현황" : "기간 매출 현황", pad, 62, 34, 700, "#ffffff");
+      const dl = (m, y) => { const d = new Date(m); return `${y ? d.getUTCFullYear() + "년 " : ""}${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${DOW[d.getUTCDay()]})`; };
+      txt(one ? dl(aMs, true) : `${dl(aMs, true)} ~ ${dl(bMs, fromKey.slice(0, 4) !== toKey_.slice(0, 4))}`, W - pad, 62, 26, 600, "#ffffff", "right");
+      if (!one) txt(cks.length < len ? `${len}일 중 ${cks.length}일 집계` : `${len}일 합계`, W - pad, 98, 15, 600, "#ffffff", "right");
       txt("전체 쇼핑몰 · 부가세 포함 · 매출은 택배비 포함 · 상품 TOP3는 택배비 제외", pad, 98, 15, 400, "#b9cdeb");
       // 핵심 숫자 3칸
-      const kw = (W - 2 * pad - 32) / 3, dAll = pct(all.amt, hasPrev ? summarize([pk], "").amt : null);
-      const third = withProfit ? ["순수익", all.pn ? won(all.profit) : "–", all.pn ? `마진 ${margin(all)}%` : "원가 미저장"] : ["매출 발생 쇼핑몰", `${list.length - 1}곳`, ""];
+      const kw = (W - 2 * pad - 32) / 3, dAll = pct(all.amt, hasPrev ? list[0].p.amt : null);
+      const third = withProfit ? ["순수익", all.pn ? won(all.profit) : "–", all.pn ? `마진 ${margin(all)}%${all.pn < all.n ? ` · 원가 저장된 ${all.pn}/${all.n}일만` : ""}` : "원가 미저장"] : ["매출 발생 쇼핑몰", `${list.length - 1}곳`, ""];
       [["총 매출 (택배비 포함)", won(all.amt), shipTxt(all), deltaTxt(dAll), deltaCol(dAll)], ["판매 수량", NF.format(all.qty) + "개", `상품 ${all.products.size}종`, "", MUT], [third[0], third[1], third[2], "", MUT]].forEach(([l, v, sub, dl, dc], i) => {
         const x = pad + i * (kw + 16); rr(x, KPI_Y, kw, KPI_H, 12); c.fillStyle = SOFT; c.fill();
         txt(l, x + 20, KPI_Y + 30, 15, 500, MUT); txt(v, x + 20, KPI_Y + 68, 30, 700, INK);
@@ -358,7 +393,7 @@
         // 순번 / 이름 / 전일 대비
         if (!r.total) { c.beginPath(); c.arc(pad + 12, y + 24, 12, 0, Math.PI * 2); c.fillStyle = i <= 3 ? ACC : "#9aa4b2"; c.fill(); txt(String(i), pad + 12, y + 29, 13, 700, "#ffffff", "center"); }
         const nx = r.total ? pad : c1, nw = r.total ? c1w + 30 : c1w - 80;
-        txt(fit(r.name, c1w - 90 + (r.total ? 34 : 0), 17, 700), nx, y + 30, 17, 700, INK); txt(deltaTxt(dv), c1 + c1w, y + 30, 13, 600, deltaCol(dv), "right");
+        txt(fit(r.name, c1w - (one ? 90 : 130) + (r.total ? 34 : 0), 17, 700), nx, y + 30, 17, 700, INK); txt(deltaTxt(dv), c1 + c1w, y + 30, 13, 600, deltaCol(dv), "right");
         // 매출 (택배비 포함) + 막대
         txt(won(r.s.amt), nx, y + 60, 22, 700, INK);
         if (!r.total) { c.fillStyle = "#e3ebf7"; rr(nx, y + 68, c1w, 7, 3); c.fill(); c.fillStyle = ACC; rr(nx, y + 68, Math.max(4, c1w * r.s.amt / maxAmt), 7, 3); c.fill(); }
@@ -369,12 +404,12 @@
         topList(c3, c3w, y, prods, (a, b) => b.amt - a.amt || b.qty - a.qty, p => won(p.amt));
         c.strokeStyle = LINE; c.lineWidth = 1; c.beginPath(); c.moveTo(pad, y + ROW_H - 2); c.lineTo(W - pad, y + ROW_H - 2); c.stroke();
       });
-      txt("전일 대비는 전날 저장된 데이터가 있을 때만 표시됩니다 · 순위는 매출(택배비 포함) 기준", pad, H - 22, 12, 400, MUT);
+      txt((one ? "전일 대비는 전날 저장된 데이터가 있을 때만" : `직전 기간은 바로 앞 ${len}일이며, 집계된 일수가 같을 때만`) + " 표시됩니다 · 순위는 매출(택배비 포함) 기준", pad, H - 22, 12, 400, MUT);
       return cv;
     }
-    function downloadDayImage(selKey) {
-      dayImage(selKey, chk.checked).toBlob(b => {
-        const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `일별매출_${selKey}${chk.checked ? "_순수익포함" : ""}.png`;
+    function downloadRangeImage(from, to) {
+      rangeImage(from, to, chk.checked).toBlob(b => {
+        const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `${from === to ? `일별매출_${from}` : `기간매출_${from}-${to}`}${chk.checked ? "_순수익포함" : ""}.png`;
         document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
       }, "image/png");
     }
@@ -383,15 +418,15 @@
     const delMsg = h("p", { class: "mut", style: "margin:6px 0 0" });
     const manage = h("details", { class: "viz-manage" }, h("summary", null, "저장된 날짜 관리 (날짜별 삭제)"),
       h("div", { class: "wrap", style: "max-height:320px;overflow:auto" }, h("table", null,
-        h("tr", null, h("th", null, "날짜"), h("th", { class: "n" }, "매출"), h("th", { class: "n" }, "판매 수량"), h("th", null, "")),
+        h("tr", null, h("th", null, "날짜"), h("th", { class: "n" }, "매출"), h("th", { class: "n" }, "판매 수량"), h("th", { class: "n" }, "매출처별 삭제")),
         keys.slice().reverse().map(k => {
           const s = summarize([k], ""), label = `${k.slice(0, 4)}-${k.slice(4, 6)}-${k.slice(6)} (${DOW[new Date(toMs(k)).getUTCDay()]})`;
           return h("tr", null, h("td", null, label), h("td", { class: "n" }, won(s.amt)), h("td", { class: "n" }, NF.format(s.qty) + "개"),
-            h("td", { class: "n" }, h("button", { type: "button", class: "del", onclick: async e => {
-              if (!opts.onDelete || !confirm(`${label} 집계를 삭제할까요?\n삭제한 날짜는 같은 날짜의 정산 파일을 다시 변환해야 복구됩니다.`)) return;
+            h("td", { class: "n" }, sources.filter(src => src.days.includes(k)).map(src => h("button", { type: "button", class: "del", style: "margin-left:6px", onclick: async e => {
+              if (!opts.onDelete || !confirm(`${label} ${src.label} 집계를 삭제할까요?\n삭제한 날짜는 같은 날짜의 ${src.label} 파일을 다시 변환해야 복구됩니다.`)) return;
               e.target.disabled = true; delMsg.textContent = "삭제 중...";
-              try { await opts.onDelete(k); } catch (err) { delMsg.textContent = "삭제 실패: " + (err.message || err); e.target.disabled = false; }
-            } }, "삭제")));
+              try { await opts.onDelete(k, src.id); } catch (err) { delMsg.textContent = "삭제 실패: " + (err.message || err); e.target.disabled = false; }
+            } }, `${src.label} 삭제`))));
         }))), delMsg);
     card.append(manage);
 
