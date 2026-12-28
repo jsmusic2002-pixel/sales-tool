@@ -27,9 +27,48 @@ const loadSales = async n => {
     const cost = list.every(x => costed(x.v) || !x.v.sales.length);   // 원가가 저장되지 않은 매출처가 섞인 날은 순수익을 계산하지 않음(원가 0으로 부풀려지지 않게)
     return { k, v: [{ sales: list.flatMap(x => cost ? x.v.sales : x.v.sales.map(s => s.slice(0, 5))), ship: list.flatMap(x => x.v.ship || []) }] };
   });
-  return { rows, feeIn: src.flatMap(p => p.dashSource.feeIn || []), sources: src.map((p, i) => ({ id: p.id, label: p.dashSource.label, days: got[i].map(r => r.k) })) };
+  return { rows, feeIn: src.flatMap(p => p.dashSource.feeIn || []), sources: src.map((p, i) => ({ id: p.id, label: p.dashSource.label, daily: p.dashSource.daily !== false, days: got[i].map(r => r.k) })) };
 };
 window.loadSales = loadSales;
+// 쇼핑몰별 수수료율(%) — [DB]거래처 기준. 네이버 N배송은 같은 스토어의 수수료율을 따름(dashSource.rateOf)
+const loadRates = async p => {
+  const rates = {};
+  if (p.dashRates) for (const r of await fetchNs(`${p.id}/${p.dashRates.ns}`)) rates[r.k] = Number(r.v[p.dashRates.index]) || 0;
+  for (const x of PLUGINS) for (const [shop, base] of Object.entries((x.dashSource || {}).rateOf || {})) if (!(shop in rates)) rates[shop] = rates[base] || 0;
+  return rates;
+};
+window.loadRates = loadRates;
+// 이카운트 결과 행 → 대시보드 집계 { sales: [쇼핑몰, 품목코드, 품목명, 수량, 금액, 원가, 원가없음], ship: [쇼핑몰, 건수, 금액, 원가] }
+const statsFromOut = (p, r, maps, master) => {
+  const d = p.dashSource, shipCode = d.ship ? String((maps.settings["택배비 품목코드"] || [])[0] || d.ship).trim() : null;
+  const cost = c => { const x = Number(String((master[c] || [])[1] ?? "").replace(/,/g, "")); return x > 0 ? x : 0; };
+  const sale = new Map(), ship = new Map(), noCost = new Map();
+  for (const x of r.out) {
+    const code = String(x[10] ?? "").trim(), shop = d.shop || r.shops[x[2]], q = Number(x[12]) || 0, amt = (Number(x[15]) || 0) + (Number(x[16]) || 0), u = cost(code);
+    if (shipCode && code === shipCode) { const e = ship.get(shop) || [shop, 0, 0, 0]; e[1] += q; e[2] += amt; e[3] += q * u; ship.set(shop, e); continue; }
+    const k = shop + "\u0000" + code, nm = String(x[11] || (master[code] || [])[0] || (d.nameOf && d.nameOf(code, maps)) || code);
+    let e = sale.get(k); if (!e) sale.set(k, e = [shop, code, nm, 0, 0, 0, 0]);
+    e[3] += q; e[4] += amt; e[5] += q * u; if (!u) { e[6] = 1; noCost.set(code, nm); }
+  }
+  if (noCost.size) r.notes.push(`입고단가가 없거나 0인 품목 ${noCost.size}개는 원가 0으로 계산되어 대시보드 순수익이 실제보다 높게 나옵니다: ${[...noCost.values()].slice(0, 5).join(", ")}${noCost.size > 5 ? " 외" : ""} ([DB]품목코드의 입고단가를 확인하세요)`);
+  return { sales: [...sale.values()], ship: [...ship.values()] };
+};
+// 하루 집계 저장. 같은 파일을 다시 변환하면 그 파일 몫만 바꾸고, 다른 파일이면 새로 덮어쓴 뒤 이전 몫을 돌려줌(화면에서 '합치기' 가능)
+const saveDash = async (p, date, stats, files, old) => {
+  const ns = `${p.id}/sales`, f = [...files].sort().join(" | "), cur = { f, sales: stats.sales, ship: stats.ship };
+  let parts = [cur], replaced = null;
+  if (p.dashSource && p.dashSource.fromOut) {
+    if (old) parts = [...old, cur];
+    else {
+      const { data, error } = await sb.from("lookup").select("v").eq("ns", ns).eq("k", date).maybeSingle(); if (error) throw error;
+      const v = data && data.v && data.v[0], was = v ? (v.parts || [{ f: v.f || "", sales: v.sales, ship: v.ship || [] }]) : [];
+      if (was.some(x => x.f === f)) parts = was.map(x => x.f === f ? cur : x); else if (was.length) replaced = was;
+    }
+  }
+  const v = { sales: parts.flatMap(x => x.sales), ship: parts.flatMap(x => x.ship || []), f }; if (parts.length > 1) v.parts = parts;
+  const { error } = await sb.from("lookup").upsert({ ns, k: date, v: [v] }); if (error) throw error;
+  return { replaced, n: parts.length };
+};
 const toast = (m, bad) => { const t = $("#toast"); if (t) t.innerHTML = m ? `<div class="toast ${bad ? "bad" : ""}">${esc(m)}</div>` : ""; };
 
 // ---------- 로그인 ----------
@@ -302,7 +341,7 @@ function runView(p) {
   });
   metaPanel(p);
   document.querySelectorAll(".pwin").forEach(el => el.oninput = () => { PW[p.id + "/" + el.id.slice(3)] = el.value; });
-  if (prev) { bindDownload(prev); bindCopy(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
+  if (prev) { bindMerge(p, prev); bindDownload(prev); bindCopy(prev); renderErrs(p); if (prev.dashDate) showDash(p, prev.dashDate); }
   const conv = async mode => {
     const specs = p.inputs || [{ id: "file", required: true }], date = $("#date").value.replace(/-/g, "");
     if (!date || specs.some(i => i.required && !$("#in_" + i.id).files.length)) return toast("필수 파일과 날짜를 선택하세요.", true);
@@ -337,13 +376,18 @@ function runView(p) {
       for (const t of p.tables) maps[t.ns] = Object.fromEntries((await fetchNs(`${p.id}/${t.ns}`)).map(r => [r.k, r.v]));
       for (const x of p.extraNs || []) maps[x.key] = Object.fromEntries((await fetchNs(x.ns)).map(r => [r.k, r.v]));
       const r = p.run({ rows, inputs, maps, date });
-      let dashDate = null, dashMsg = "";
+      let dashDate = null, dashMsg = "", merge = null;
+      if (!r.stats && p.dashSource && p.dashSource.fromOut && (r.out.length || r.errors.length)) r.stats = statsFromOut(p, r, maps, Object.fromEntries((await fetchNs("emp-ecount/master")).map(x => [x.k, x.v])));
       if (r.stats) {
         if (r.errors.length && !(p.dashSource && p.dashSource.partial)) dashMsg = "매칭 실패 품목을 모두 등록하고 다시 변환하면 매출 대시보드에 반영됩니다.";
         else {
-          const { error } = await sb.from("lookup").upsert({ ns: `${p.id}/sales`, k: date, v: [r.stats] });   // 같은 날짜는 덮어씀
-          if (error) dashMsg = "대시보드 저장에 실패했습니다: " + error.message;
-          else { dashDate = date; dashMsg = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)} 집계를 대시보드에 저장했습니다. (같은 날짜를 다시 변환하면 덮어씁니다)`; }
+          const ymd = `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}`, files = specs.flatMap(i => [...$("#in_" + i.id).files].map(f => f.name));
+          try {
+            const { replaced, n } = await saveDash(p, date, r.stats, files); dashDate = date;
+            const total = v => v.reduce((t, x) => t + x.sales.reduce((a, s) => a + s[4], 0) + (x.ship || []).reduce((a, s) => a + s[2], 0), 0);
+            dashMsg = `${ymd} 집계를 대시보드에 저장했습니다. 매출 ${total([r.stats]).toLocaleString()}원 (택배비 포함)${n > 1 ? ` · 이 날짜는 파일 ${n}개 합계` : ""} (같은 날짜를 다시 변환하면 덮어씁니다)`;
+            if (replaced) merge = { date, ymd, stats: r.stats, files, old: replaced, text: `${ymd}에는 다른 파일로 저장된 집계(${total(replaced).toLocaleString()}원)가 있어 새 파일로 바꿨습니다. 두 파일이 서로 다른 매출이면 합쳐 주세요.` };
+          } catch (e) { dashDate = null; dashMsg = "대시보드 저장에 실패했습니다: " + (e.message || e); }
         }
       }
       const out = XLSX.utils.book_new();
@@ -355,13 +399,13 @@ function runView(p) {
       const xlHead = '<h3 style="margin-top:0" class="ok">변환 완료 · ' + r.out.length + '행</h3><button id="dl">' + esc(name) + ' 받기</button>';
       const ecHead = '<h3 style="margin-top:0" class="ok">변환 완료 · ' + r.out.length + '행 <span id="cpst" class="mut" style="font-size:13px;font-weight:500"></span></h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="cpy">📋 다시 복사</button><button id="cpyh" class="sub">머리글 포함해서 복사</button><button id="dl" class="sub">' + esc(name) + ' 받기</button></div><div class="mut" style="margin-top:8px">이카운트 웹 자료올리기 화면에서 Ctrl+V 로 붙여넣으세요. (머리글 제외 · ' + r.headers.length + '열)</div>';
       const html = `<div class="card">${mode === "ec" ? ecHead : xlHead}
-        ${(r.info || []).concat(dashMsg ? [dashMsg] : []).map(n => `<div class="mut" style="margin-top:10px">${esc(n)}</div>`).join("")}${dashDate ? `<p style="margin:10px 0 0"><a class="btn sm ghost" href="#/sales-dash?focus=${dashDate}">대시보드에서 보기 →</a></p>` : ""}
+        ${(r.info || []).concat(dashMsg ? [dashMsg] : []).map(n => `<div class="mut" style="margin-top:10px">${esc(n)}</div>`).join("")}${dashDate ? `<p style="margin:10px 0 0"><a class="btn sm ghost" href="#/sales-dash?focus=${dashDate}">대시보드에서 보기 →</a></p>` : ""}${merge ? `<div id="dmerge" class="mut" style="margin-top:10px;background:#fff4e5;color:#8a4b00;border:1px solid #f3c98b;border-radius:8px;padding:8px 12px">${esc(merge.text)} <button class="btn sm ghost" type="button" style="margin-left:6px">이전 집계와 합치기</button></div>` : ""}
         ${r.notes.length ? `<h4 class="err">확인 필요</h4>` + r.notes.map(n => `<div>${esc(n)}</div>`).join("") : ""}
         ${(r.warns || []).length ? `<h4 class="err">경고 ${r.warns.length}건</h4><table>` + r.warns.map(w => `<tr><td style="white-space:normal;word-break:break-all">${esc(w.text)}</td><td style="white-space:nowrap;width:1%"><a class="btn sm" href="#/${p.id}/t/${w.ns}?new=${encodeURIComponent(w.key)}">${esc(w.label || "수정")}</a></td></tr>`).join("") + `</table>` : ""}
         ${(r.folds || []).map(f => `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13.5px"><b>${esc(f.title)}</b> <span class="mut">목록 보기</span></summary><div class="wrap"><table>${f.rows.map(x => `<tr>${x.map((v, i) => `<td style="${i === 1 ? "white-space:normal" : "white-space:nowrap"}${i > 1 ? ";text-align:right" : ""}">${esc(v)}</td>`).join("")}</tr>`).join("")}</table></div></details>`).join("")}
         <div id="errbox"></div></div>`;
       recordRun(p, date, specs.flatMap(i => [...$("#in_" + i.id).files].map(f => f.name)), r.out.length, r.errors.length);
-      last = { pid: p.id, html, out, name, dashDate, errors: r.errors, done: {}, onlyOpen: false }; $("#res").innerHTML = html; last.tsv = tsv; last.tsvH = tsvH; last.mode = mode; bindDownload(last); bindCopy(last); renderErrs(p); toast("");
+      last = { pid: p.id, html, out, name, dashDate, errors: r.errors, done: {}, onlyOpen: false }; $("#res").innerHTML = html; last.tsv = tsv; last.tsvH = tsvH; last.mode = mode; last.merge = merge; bindMerge(p, last); bindDownload(last); bindCopy(last); renderErrs(p); toast("");
       if (mode === "ec") doCopy(tsv);
       if (dashDate) await showDash(p, dashDate); else if ($("#dash")) $("#dash").replaceChildren();
     } catch (e) { toast("변환 실패: " + (e.message || e), true); }
@@ -424,9 +468,7 @@ async function metaPanel(p, onlyRuns) {
 async function showDash(p, focus) {   // 저장된 최근 집계를 불러와 대시보드를 그림
   const host = $("#dash"); if (!host || !p.dashboard) return;
   try {
-    const rates = {};   // 쇼핑몰별 수수료율(%) — 플러그인의 dashRates 설정(표 이름, 값 위치) 기준
-    if (p.dashRates) for (const r of await fetchNs(`${p.id}/${p.dashRates.ns}`)) rates[r.k] = Number(r.v[p.dashRates.index]) || 0;
-    const { rows, sources, feeIn } = await loadSales(150);
+    const { rows, sources, feeIn } = await loadSales(150), rates = await loadRates(p);
     Dashboard.mount(host, rows, { weekStart: p.weekStartDay ?? 5, focus, rates, sources, feeIn,
     onDelete: async (k, srcId) => {   // 날짜·매출처별 집계 삭제 후 대시보드 새로고침
       const { error } = await sb.from("lookup").delete().eq("ns", `${srcId}/sales`).eq("k", k);
@@ -445,6 +487,12 @@ async function doCopy(text) {   // 이카운트 웹 자료올리기에 붙여넣
   return ok;
 }
 function bindCopy(l) { const a = $("#cpy"), b = $("#cpyh"); if (a) a.onclick = () => doCopy(l.tsv); if (b) b.onclick = () => doCopy(l.tsvH); }
+function bindMerge(p, l) {   // 같은 날짜에 다른 파일로 저장돼 있던 집계와 합치기
+  const box = $("#dmerge"), m = l.merge; if (!box) return;
+  const done = () => { box.textContent = `${m.ymd} 집계에 이전 파일을 합쳤습니다. (파일 ${m.old.length + 1}개 합계)`; };
+  if (m.done) return done();
+  box.querySelector("button").onclick = async e => { e.target.disabled = true; try { await saveDash(p, m.date, m.stats, m.files, m.old); m.done = true; done(); } catch (x) { e.target.disabled = false; toast("합치지 못했습니다: " + (x.message || x), true); } };
+}
 function bindDownload(l) { const b = $("#dl"); if (b) b.onclick = () => XLSX.writeFile(l.out, l.name); }
 
 // ---------- 매핑 관리 화면 ----------
@@ -628,7 +676,7 @@ async function tableView(p, t, q) {
 }
 
 // ---------- 대시보드 (변환 없이 언제든 열람) ----------
-const dashUploads = () => PLUGINS.filter(x => x.dashSource).map(x => `<a class="btn w" href="#/${x.id}/run">${esc(x.dashSource.label)} 업로드</a>`).join("");
+const dashUploads = () => `<select aria-label="매출 파일 업로드" style="width:auto" onchange="if(this.value)location.hash=this.value"><option value="">매출 파일 업로드…</option>${PLUGINS.filter(x => x.dashSource).map(x => `<option value="#/${x.id}/run">${esc(x.dashSource.label)}</option>`).join("")}</select>`;
 function dashView(p, focus) {
   shell("sales-dash", `<div class="ph"><div><h1>매출 대시보드</h1></div><div class="act">${dashUploads()}</div></div><div id="dash"><div class="card mut">불러오는 중...</div></div>`);
   showDash(p, focus);

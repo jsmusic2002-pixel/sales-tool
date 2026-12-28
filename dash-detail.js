@@ -291,9 +291,7 @@ ${shopsSel.size ? `${tiles}
   async function mount(p, root) {
     injectCss(); ROOT = root; root.classList.add("dd");
     try {
-      const rates = {};
-      if (p.dashRates) for (const r of await fetchNs(`${p.id}/${p.dashRates.ns}`)) rates[r.k] = Number(r.v[p.dashRates.index]) || 0;
-      const { rows, feeIn } = await loadSales(400);
+      const { rows, feeIn } = await loadSales(400), rates = await loadRates(p);
       if (ROOT !== root) return;   // 그 사이 다른 화면으로 이동
       M = build(rows, rates, p.weekStartDay ?? 5, feeIn);
       if (!M.byDay.size) { root.innerHTML = `<div class="card">저장된 집계가 없습니다.</div>`; return; }
