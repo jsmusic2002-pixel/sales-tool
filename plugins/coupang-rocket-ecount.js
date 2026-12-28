@@ -36,6 +36,7 @@
     dateFromFile: /(\d{8})\s*발송/,
     errorLinks: [{ label: "매입가 등록", ns: "prices" }],
     errorKey: e => e.split(" · ")[0],     // 오류 문구 '바코드 · 상품명' 에서 바코드만 등록 화면으로 전달
+    dashSource: { label: "로켓배송", shop: "쿠팡 로켓배송", fromOut: true, daily: false, feeIn: ["쿠팡 로켓배송"], nameOf: (code, maps) => (maps.prices[code] || [])[1] },   // 공통 > 매출 대시보드 집계: 이카운트 결과 행(부가세 포함 금액)을 그대로 사용 (날짜 = 제품 출고일, 매입가 = 공급가라 수수료 없음)
     runLabel: "쉽먼트 파일 업로드",
     dbLabel: "DB관리 · 매입가",
     tables: [

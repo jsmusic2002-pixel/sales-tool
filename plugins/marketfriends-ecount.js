@@ -26,6 +26,7 @@
     input: "마켓프렌즈 발주서 (.xlsx / .xls)",
     outputName: d => `${d}_마켓프렌즈_이카운트정산.xlsx`,
     errorLinks: [{ label: "품목매칭등록", ns: "options", inline: { kind: "pick", master: { plugin: "emp-ecount", ns: "master" } } }],
+    dashSource: { label: "마켓프렌즈", shop: "마켓프렌즈", fromOut: true, ship: "01921", daily: false, feeIn: ["마켓프렌즈"] },   // 공통 > 매출 대시보드 집계: 이카운트 결과 행(부가세 포함 금액)을 그대로 사용 (발주서 단가 = 공급가라 수수료 없음)
     runLabel: "발주서 업로드",
     dbLabel: "DB관리",
     tables: [

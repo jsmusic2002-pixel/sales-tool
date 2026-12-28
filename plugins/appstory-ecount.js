@@ -81,6 +81,7 @@
       { label: "상품매칭등록", ns: "options", inline: { kind: "pick", master: { plugin: "emp-ecount", ns: "master" } }, skip: e => /^\[판매가\]/.test(e) },
       { label: "판매가등록", ns: "prices", only: e => /^\[판매가\]/.test(e), inline: { kind: "price", parse: e => { const m = e.match(/^\[판매가\]\s*(\S+)\s*\|\s*(.*)$/); return m ? { k: m[1], name: m[2] } : { k: e, name: "" }; } } },
     ],
+    dashSource: { label: "앱스토리몰", shop: "앱스토리몰", fromOut: true, ship: "01921", daily: false, feeIn: ["앱스토리몰"] },   // 공통 > 매출 대시보드 집계: 이카운트 결과 행(부가세 포함 금액)을 그대로 사용 (발주서 단가 = 공급가라 수수료 없음)
     runLabel: "발주서 업로드",
     dbLabel: "DB관리",
     tables: [

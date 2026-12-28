@@ -8,8 +8,8 @@
   const H = ["일자","순번","거래처코드","거래처명","담당자","출하창고","거래유형","통화","환율","미수금","품목코드","품목명","수량","단가","외화금액","공급가액","부가세","적요","생산전표생성"];
   // 스토어(업로드 칸) → 판매자ID별칭(= 플레이오토 EMP의 별칭과 동일). 거래처코드·담당자 기본값은 [DB]거래처에서 바꿀 수 있음
   const STORES = [
-    { input: "morak",  alias: "스마트스토어-모락스토어",   code: "00344", mgr: "00325" },
-    { input: "spleee", alias: "스마트스토어-스플리스토어", code: "00374", mgr: "00325" },
+    { input: "morak",  alias: "스마트스토어-모락스토어", dash: "네이버 N배송 (모락)",   code: "00344", mgr: "00325" },
+    { input: "spleee", alias: "스마트스토어-스플리스토어", dash: "네이버 N배송 (스플리)", code: "00374", mgr: "00325" },
   ];
   const SETTINGS = [["출하창고", "00279"], ["택배비 품목코드", "02096"], ["택배비 품목명", "택배비(CJ대한통운/오네)"]];
   const toCode = c => (/^[1-9]\d{8,}$/.test(s(c)) ? Number(c) : s(c));              // 13자리 바코드는 숫자 셀(지수 표기 방지는 서식 '0'으로)
@@ -43,6 +43,7 @@
     ],
     outputName: d => `${d}_네이버N배송_이카운트웹자료올리기.xlsx`,
     errorLinks: [{ label: "품목매칭등록", ns: "options", inline: { kind: "pick", master: { plugin: "emp-ecount", ns: "master" } } }, { label: "1+1분리등록", ns: "sets", when: /1\s*\+\s*1/ }],
+    dashSource: { label: "네이버(N배송)", fromOut: true, ship: "02096", daily: false, rateOf: Object.fromEntries(STORES.map(t => [t.dash, t.alias])) },   // 공통 > 매출 대시보드 집계: 이카운트 결과 행(부가세 포함 금액)을 그대로 사용
     runLabel: "네이버 파일 업로드",
     dbLabel: "DB관리",
     tables: [
@@ -77,11 +78,12 @@
       const NEED = { id: "상품주문번호", way: "배송속성", opt: "옵션정보", qty: "수량", amt: "최종 상품별 총 주문금액", fee: "배송비 합계" };
 
       // 2. 네이버 파일 → N배송 + 플레이오토에 없음 + 처음 나온 주문번호만
+      const shops = {};   // 거래처코드 → 대시보드 쇼핑몰 이름 (수수료율은 dashSource.rateOf 의 스토어 값을 사용)
       const seen = new Set(), errors = new Set(), notes = [], info = [], out = [];
       const dbk = k => (maps.options || {})[k], sk = k => (maps.sets || {})[k];
       let totalNaver = 0;
       for (const st of STORES) {
-        const cust = maps.customers[st.alias] || [], code = s(cust[0]) || st.code, mgr = s(cust[1]) || st.mgr;
+        const cust = maps.customers[st.alias] || [], code = s(cust[0]) || st.code, mgr = s(cust[1]) || st.mgr; shops[code] = st.dash;
         const prod = [], ship = new Map(); let n = 0, inEmp = 0, dupe = 0, fileRows = 0;
         for (const f of inputs[st.input] || []) {
           const cols = f.rows.length ? Object.keys(f.rows[0]) : [], c = {};
@@ -121,7 +123,7 @@
         if ((inputs[st.input] || []).length) info.push(`${st.alias}: N배송 ${fileRows}건 중 플레이오토와 겹침 ${inEmp}건 제외${dupe ? `, 네이버 파일 내 중복 ${dupe}건 제외` : ""} → ${n}건 (택배비 ${sh.length}행)`);
       }
       if (!totalNaver) throw new Error("네이버 파일을 한 개 이상 선택하세요.");
-      return { headers: H, out, errors: [...errors], notes, info, numFmt: { 10: "0" } };
+      return { shops, headers: H, out, errors: [...errors], notes, info, numFmt: { 10: "0" } };
     },
   });
 })();

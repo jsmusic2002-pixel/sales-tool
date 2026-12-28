@@ -28,6 +28,7 @@
     input: "테무 주문 파일 (.csv / .xlsx)",
     outputName: d => `${d}_테무_이카운트정산.xlsx`,
     errorLinks: [{ label: "품목매칭등록", ns: "options", inline: { kind: "pick", master: { plugin: "emp-ecount", ns: "master" } } }],
+    dashSource: { label: "테무", shop: "테무", fromOut: true, ship: "01921", daily: false },   // 공통 > 매출 대시보드 집계: 이카운트 결과 행(부가세 포함 금액)을 그대로 사용
     runLabel: "테무 파일 업로드",
     dbLabel: "DB관리",
     tables: [
