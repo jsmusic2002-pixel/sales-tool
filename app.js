@@ -81,7 +81,15 @@ const loadSales = async n => {
     const cost = list.every(x => costed(x.v) || !x.v.sales.length);   // 원가가 저장되지 않은 매출처가 섞인 날은 순수익을 계산하지 않음(원가 0으로 부풀려지지 않게)
     return { k, v: [{ sales: list.flatMap(x => cost ? x.v.sales : x.v.sales.map(s => s.slice(0, 5))), ship: list.flatMap(x => shipOf(k, x)) }] };
   });
-  return { rows, feeIn: src.flatMap(p => p.dashSource.feeIn || []), sources: src.map((p, i) => ({ id: p.id, label: p.dashSource.label, daily: p.dashSource.daily !== false, days: got[i].map(r => r.k) })) };
+  // 고른 날짜들의 N배송 택배비 원가 기준 안내문 (N배송 건이 없거나 순수익을 계산하지 않은 날만 있으면 빈 문자열)
+  const shipNote = ks => {
+    const use = new Map();
+    for (const k of ks) { const u = F.of(k), list = by.get(k); if (u && list && list.some(x => (x.v.ship || []).some(s => s.length > 3 && n3plCount(src[x.i], s) > 0))) use.set(k.slice(0, 6), u); }
+    const base = (m, u) => !u.est ? `해당 월(${monthLabel(m)})` : u.m === monthAdd(m, -1) ? `전월(${monthLabel(u.m)})` : `최근 입력 월(${monthLabel(u.m)})`, list = [...use].sort((x, y) => x[0] < y[0] ? -1 : 1);
+    if (!list.length) return "";
+    return `스마트스토어 순수익의 N배송 택배비 원가는 ${list.length === 1 ? base(...list[0]) : list.map(([m, u]) => `${monthLabel(m)}분은 ${base(m, u)}`).join(", ")} N배송 3PL 이용료의 건당 평균값으로 산정했습니다`;
+  };
+  return { rows, shipNote, feeIn: src.flatMap(p => p.dashSource.feeIn || []), sources: src.map((p, i) => ({ id: p.id, label: p.dashSource.label, daily: p.dashSource.daily !== false, days: got[i].map(r => r.k) })) };
 };
 window.loadSales = loadSales;
 // 쇼핑몰별 수수료율(%) — [DB]거래처 기준. 네이버 N배송은 같은 스토어의 수수료율을 따름(dashSource.rateOf)
@@ -523,8 +531,8 @@ async function metaPanel(p, onlyRuns) {
 async function showDash(p, focus) {   // 저장된 최근 집계를 불러와 대시보드를 그림
   const host = $("#dash"); if (!host || !p.dashboard) return;
   try {
-    const { rows, sources, feeIn } = await loadSales(150), rates = await loadRates(p);
-    Dashboard.mount(host, rows, { weekStart: p.weekStartDay ?? 5, focus, rates, sources, feeIn,
+    const { rows, sources, feeIn, shipNote } = await loadSales(150), rates = await loadRates(p);
+    Dashboard.mount(host, rows, { weekStart: p.weekStartDay ?? 5, focus, rates, sources, feeIn, shipNote,
     onDelete: async (k, srcId) => {   // 날짜·매출처별 집계 삭제 후 대시보드 새로고침
       const { error } = await sb.from("lookup").delete().eq("ns", `${srcId}/sales`).eq("k", k);
       if (error) throw error; toast(`${k} 집계를 삭제했습니다.`); await showDash(p);

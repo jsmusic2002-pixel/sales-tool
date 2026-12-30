@@ -160,12 +160,14 @@
     const noteP = [];
     if (cur.norate.size) noteP.push(`수수료율 없는 쇼핑몰(${[...cur.norate].map(H).join(", ")})은 수수료 0%로 계산`);
     if (cur.unk > 0) noteP.push(`입고단가 없는 품목 매출 ${won(cur.unk)} 포함`);
+    const dks = []; for (let ms = a; ms <= b; ms += DAY) dks.push(new Date(ms).toISOString().slice(0, 10).replace(/-/g, ""));
+    const shipLine = !noCost && M.shipNote && [...shopsSel].some(s => /스마트스토어|N배송/.test(s)) ? M.shipNote(dks) : "";   // N배송 택배비 원가 기준
     const tiles = `<div class="dd-tiles">
       ${tile("", "기간 매출 (택배비 포함)", won(cur.sales), cmp ? dlt(cur.sales, prv.sales) : "", `일평균 ${won(cur.n ? cur.sales / cur.n : 0)} · 택배비 ${won(cur.ship)} 포함`)}
       ${tile("pf", "순수익", noCost ? "원가 미저장" : won(cur.pf), !noCost && cmp && prv.pn ? dlt(cur.pf, prv.pf) : "", noCost ? "정산 파일을 다시 변환하면 계산돼요" : (partialCost ? `원가 저장된 ${cur.pn}/${cur.n}일만 집계` : "수수료·원가 차감 후") + (noteP.length ? " · " + noteP.join(" · ") : ""))}
       ${tile("", "마진율", noCost ? "–" : margin(cur).toFixed(1) + "%", !noCost && cmp && prv.pn ? `<span class="dl ${margin(cur) >= margin(prv) ? "up" : "dn"}">${margin(cur) >= margin(prv) ? "▲" : "▼"} ${Math.abs(margin(cur) - margin(prv)).toFixed(1)}%p <small>직전 기간 대비</small></span>` : "", "순수익 ÷ 매출")}
       ${tile("", "판매 수량", NF.format(cur.qty) + "개", cmp ? dlt(cur.qty, prv.qty) : "", noCost || !cur.qty ? "" : `개당 순수익 ${won(cur.pf / cur.qty)}`)}
-    </div>`;
+    </div>${shipLine ? `<div class="dd-hint" id="dd-ship" style="margin:-4px 2px 14px">※ ${H(shipLine)}</div>` : ""}`;
 
     // 쇼핑몰 비중
     const per = M.shops.map(s => { const set = new Set([s]), c = tot(a, b, set), p = hasPrev ? tot(pa, pe, set) : null; return { s, c, p }; }).filter(x => x.c.sales > 0 || shopsSel.has(x.s));
@@ -291,9 +293,9 @@ ${shopsSel.size ? `${tiles}
   async function mount(p, root) {
     injectCss(); ROOT = root; root.classList.add("dd");
     try {
-      const { rows, feeIn } = await loadSales(400), rates = await loadRates(p);
+      const { rows, feeIn, shipNote } = await loadSales(400), rates = await loadRates(p);
       if (ROOT !== root) return;   // 그 사이 다른 화면으로 이동
-      M = build(rows, rates, p.weekStartDay ?? 5, feeIn);
+      M = build(rows, rates, p.weekStartDay ?? 5, feeIn); M.shipNote = shipNote;
       if (!M.byDay.size) { root.innerHTML = `<div class="card">저장된 집계가 없습니다.</div>`; return; }
       const sig = p.id + "|" + M.min + "|" + M.max + "|" + M.shops.join(",");
       if (S.sig !== sig) { Object.assign(S, { sig, shops: new Set(M.shops), sel: null, limit: 30, q: "", flt: "all" }); preset("30"); }

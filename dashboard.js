@@ -266,9 +266,9 @@
     const chkLabel = h("label", { class: "viz-chk", title: "체크하면 저장 이미지에 순수익과 마진율이 함께 들어갑니다" }, chk, "이미지에 순수익 포함");
     const metricSeg = h("div", { class: "seg", role: "group", "aria-label": "표시 기준" });
     const drawSeg = () => metricSeg.replaceChildren(...[["amt", "매출"], ["profit", "순수익"]].map(([k, l]) => h("button", { type: "button", "aria-pressed": st.metric === k, onclick: () => { st.metric = k; render(); } }, l)));
-    const totalGrid = h("div", { class: "viz-grid two" });
+    const totalGrid = h("div", { class: "viz-grid two" }), shipNote = opts.shipNote || (() => ""), noteEl = h("p", { class: "mut", style: "margin:12px 0 0;font-size:13px" });
     const totalCard = h("div", { class: "card viz-root" },
-      h("div", { class: "viz-head" }, h("h3", null, "전체 쇼핑몰 총 " + "현황"), metricSeg, h("span", { class: "mut", style: "font-size:12.5px;flex-basis:100%" }, "모든 쇼핑몰 합계 · 매출은 택배비 포함 · 막대를 누르면 아래 상세 현황도 같은 날짜(주)로 바뀝니다")), totalGrid);
+      h("div", { class: "viz-head" }, h("h3", null, "전체 쇼핑몰 총 " + "현황"), metricSeg, h("span", { class: "mut", style: "font-size:12.5px;flex-basis:100%" }, "모든 쇼핑몰 합계 · 매출은 택배비 포함 · 막대를 누르면 아래 상세 현황도 같은 날짜(주)로 바뀝니다")), totalGrid, noteEl);
     // 날짜 선택: 원하는 날짜의 일별 현황과 이미지 저장 (저장된 날짜만 가능)
     const pDate = h("input", { type: "date", min: toDateStr(keys[0]), max: toDateStr(keys[keys.length - 1]), "aria-label": "조회할 날짜" });
     const pPrev = h("button", { type: "button", title: "이전 저장 날짜" }, "◀"), pNext = h("button", { type: "button", title: "다음 저장 날짜" }, "▶"), pLast = h("button", { type: "button" }, "최근 날짜");
@@ -335,6 +335,7 @@
             h("div", { class: "l", style: "margin-top:2px" }, other)), chart);
         return { col, draw: () => columnChart(chart, sr.items, sr.selKey, k => pickSel(sr.isDay, k), tip, 190) };
       });
+      const note = shipNote([...new Set([st.selDay, ...weekKeys(toMs(st.selWeek))])]); noteEl.textContent = note ? "※ " + note : ""; noteEl.style.display = note ? "" : "none";
       totalGrid.replaceChildren(...parts.map(x => x.col)); parts.forEach(x => x.draw());
     }
 
@@ -350,7 +351,8 @@
       [...all.shops].filter(([, v]) => v.amt > 0).sort((a, b) => b[1].amt - a[1].amt)
         .forEach(([name]) => list.push(mk(name, summarize(cks, name), hasPrev ? summarize(pks, name) : null, false)));
       const maxAmt = Math.max(1, ...list.slice(1).map(r => r.s.amt));
-      const S = 2, W = 1200, pad = 40, HEAD = 128, KPI_Y = HEAD + 24, KPI_H = 104, TBL_Y = KPI_Y + KPI_H + 30, ROW_H = 118, H = TBL_Y + 40 + list.length * ROW_H + 52;
+      const note = withProfit ? shipNote(cks) : "", NOTE_H = note ? 28 : 0;   // 순수익을 넣은 이미지에만 원가 기준 표시
+      const S = 2, W = 1200, pad = 40, HEAD = 128, KPI_Y = HEAD + 24, KPI_H = 104, TBL_Y = KPI_Y + KPI_H + 30, ROW_H = 118, H = TBL_Y + 40 + list.length * ROW_H + 52 + NOTE_H;
       const cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
       const c = cv.getContext("2d"); c.scale(S, S);
       const FONT = '"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif';
@@ -407,6 +409,7 @@
         topList(c3, c3w, y, prods, (a, b) => b.amt - a.amt || b.qty - a.qty, p => won(p.amt));
         c.strokeStyle = LINE; c.lineWidth = 1; c.beginPath(); c.moveTo(pad, y + ROW_H - 2); c.lineTo(W - pad, y + ROW_H - 2); c.stroke();
       });
+      if (note) txt(fit("※ " + note, W - 2 * pad, 14, 600), pad, H - 46, 14, 600, INK);
       txt((one ? "전일 대비는 전날 저장된 데이터가 있을 때만" : `직전 기간은 바로 앞 ${len}일이며, 집계된 일수가 같을 때만`) + " 표시됩니다 · 순위는 매출(택배비 포함) 기준", pad, H - 22, 12, 400, MUT);
       return cv;
     }
