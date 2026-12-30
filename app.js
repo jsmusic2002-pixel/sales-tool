@@ -19,8 +19,8 @@ const fetchRecent = async (ns, n) => {   // 최신 날짜부터 n개 (대시보�
   return data;
 };
 // ---------- N배송 3PL 이용료 → 택배 1건당 원가 ----------
-// 저장: lookup ns "naver-ecount/n3pl", k = YYYYMM, v = [이용료, 건수(비우면 자동)]. 저장된 집계는 그대로 두고 불러올 때마다 계산하므로 이용료를 넣거나 고치면 지난 날짜에도 바로 반영됨
-const N3PL = "naver-ecount/n3pl", N3PL_CODE = "02096", OLD_SHIP_COST = 3193;   // OLD_SHIP_COST: 2026-12-30 이전 플레이오토 집계에 쓰인 일반 택배비(01921) 입고단가
+// 저장: lookup ns "naver-ecount/n3pl", k = YYYYMM, v = [이용료(부가세 별도, 청구서 금액), 건수(비우면 자동)]. 매출·원가가 부가세 포함이라 계산할 때 10%를 더함. 저장된 집계는 그대로 두고 불러올 때마다 계산하므로 이용료를 넣거나 고치면 지난 날짜에도 바로 반영됨
+const N3PL = "naver-ecount/n3pl", N3PL_CODE = "02096", OLD_SHIP_COST = 3193, N3PL_VAT = 1.1;   // OLD_SHIP_COST: 2026-12-30 이전 플레이오토 집계에 쓰인 일반 택배비(01921) 입고단가
 const monthAdd = (m, d) => { const t = +m.slice(0, 4) * 12 + (+m.slice(4, 6) - 1) + d; return String(Math.floor(t / 12)) + String(t % 12 + 1).padStart(2, "0"); };
 const monthLabel = m => `${+m.slice(0, 4) !== new Date().getFullYear() ? m.slice(0, 4) + "년 " : ""}${+m.slice(4, 6)}월`;
 const toNum = v => Number(String(v ?? "").replace(/[^0-9.]/g, "")) || 0;
@@ -34,7 +34,7 @@ const load3pl = async (dashCount = {}) => {
     if (error) throw error;
     x.n = Math.max((data || []).reduce((t, r) => t + Number(r.qty || 0), 0), dashCount[x.m] || 0);   // 이카운트 수집이 밀렸으면 대시보드 건수 사용
   }));
-  const ok = fees.filter(x => x.n > 0); ok.forEach(x => { x.unit = x.fee / x.n; });
+  const ok = fees.filter(x => x.n > 0); ok.forEach(x => { x.unit = x.fee * N3PL_VAT / x.n; });
   // 그 달 이용료가 있으면 실제 단가, 없으면 그 이전 가장 최근 달의 단가(추정)
   const of = day => { const m = day.slice(0, 6), hit = ok.filter(x => x.m <= m).pop(); return hit ? { ...hit, est: hit.m !== m } : null; };
   return { fees: ok, of, has: m => fees.some(x => x.m === m) };
@@ -47,15 +47,15 @@ const draw3pl = async (host, day, after) => {
     const F = await load3pl(); if (host._t !== token) return;
     const m = day.slice(0, 6), prev = monthAdd(m, -1), u = F.of(day), won = x => Math.round(x).toLocaleString() + "원";
     const link = `<a href="#/naver-ecount/t/n3pl">이용료 보기·수정</a>`;
-    const line = u ? `N배송 택배 원가: 건당 <b>${won(u.unit)}</b> (${monthLabel(u.m)} 3PL 이용료 ${won(u.fee)} ÷ ${u.n.toLocaleString()}건)${u.est ? ` · ${monthLabel(m)} 이용료를 입력하기 전까지 쓰는 추정값` : ""}` : "";
+    const line = u ? `N배송 택배 원가: 건당 <b>${won(u.unit)}</b> (${monthLabel(u.m)} 3PL 이용료 ${won(u.fee)} + 부가세 10% = ${won(u.fee * N3PL_VAT)} ÷ ${u.n.toLocaleString()}건)${u.est ? ` · ${monthLabel(m)} 이용료를 입력하기 전까지 쓰는 추정값` : ""}` : "";
     const need = F.fees.length && prev >= F.fees[0].m && !F.has(prev) && !F.has(m);
     if (!need) { host.innerHTML = line ? `<p class="mut" style="margin:0 0 12px;font-size:13px">${line} · ${link}</p>` : ""; return; }
     host.innerHTML = `<div role="alert" style="background:#fff4e5;color:#8a4b00;border:1px solid #f3c98b;border-radius:10px;padding:12px 14px;margin:0 0 14px;font-size:13.5px">
-      <b>${monthLabel(prev)} N배송 3PL 이용료를 입력해 주세요</b>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><input id="n3fee" inputmode="numeric" placeholder="예: 12,165,436" aria-label="${monthLabel(prev)} N배송 3PL 이용료" style="width:170px;margin:0;text-align:right"> 원 <button class="btn sm" type="button" id="n3save">저장</button></div>
+      <b>${monthLabel(prev)} N배송 3PL 이용료를 입력해 주세요 (부가세 별도 금액)</b>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><input id="n3fee" inputmode="numeric" placeholder="예: 12,165,436" aria-label="${monthLabel(prev)} N배송 3PL 이용료 (부가세 별도)" style="width:170px;margin:0;text-align:right"> 원 <button class="btn sm" type="button" id="n3save">저장</button><span id="n3vat"></span></div>
       <div>아직 청구 전이면 비워 두고 그대로 진행하세요. ${line}</div></div>`;
     const inp = host.querySelector("#n3fee"), btn = host.querySelector("#n3save");
-    inp.oninput = () => { const v = inp.value.replace(/\D/g, ""); inp.value = v ? Number(v).toLocaleString() : ""; };
+    inp.oninput = () => { const v = inp.value.replace(/\D/g, ""); inp.value = v ? Number(v).toLocaleString() : ""; host.querySelector("#n3vat").textContent = v ? `부가세 포함 ${won(v * N3PL_VAT)}으로 계산` : ""; };
     inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); btn.click(); } };
     btn.onclick = async () => {
       const fee = toNum(inp.value); if (!fee) return toast("이용료 금액을 입력하세요.", true);
