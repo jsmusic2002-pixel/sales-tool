@@ -18,14 +18,68 @@ const fetchRecent = async (ns, n) => {   // 최신 날짜부터 n개 (대시보�
   if (error) throw error;
   return data;
 };
+// ---------- N배송 3PL 이용료 → 택배 1건당 원가 ----------
+// 저장: lookup ns "naver-ecount/n3pl", k = YYYYMM, v = [이용료, 건수(비우면 자동)]. 저장된 집계는 그대로 두고 불러올 때마다 계산하므로 이용료를 넣거나 고치면 지난 날짜에도 바로 반영됨
+const N3PL = "naver-ecount/n3pl", N3PL_CODE = "02096", OLD_SHIP_COST = 3193;   // OLD_SHIP_COST: 2026-12-30 이전 플레이오토 집계에 쓰인 일반 택배비(01921) 입고단가
+const monthAdd = (m, d) => { const t = +m.slice(0, 4) * 12 + (+m.slice(4, 6) - 1) + d; return String(Math.floor(t / 12)) + String(t % 12 + 1).padStart(2, "0"); };
+const monthLabel = m => `${+m.slice(0, 4) !== new Date().getFullYear() ? m.slice(0, 4) + "년 " : ""}${+m.slice(4, 6)}월`;
+const toNum = v => Number(String(v ?? "").replace(/[^0-9.]/g, "")) || 0;
+// 하루 집계의 택배비 한 줄에서 N배송 건수 (예전 집계에는 건수가 따로 없어 '전체 건수 − 일반 택배 원가 ÷ 3,193원'으로 되살림)
+const n3plCount = (p, x) => x.length > 4 ? x[4] || 0 : p.id === "naver-ecount" ? x[1] : p.id === "emp-ecount" && x.length > 3 && /^스마트스토어/.test(x[0]) ? Math.max(0, Math.round(x[1] - x[3] / OLD_SHIP_COST)) : 0;
+const load3pl = async (dashCount = {}) => {
+  const fees = (await fetchNs(N3PL)).map(r => ({ m: r.k, fee: toNum(r.v[0]), n: toNum(r.v[1]) })).filter(x => /^\d{6}$/.test(x.m) && x.fee > 0).sort((a, b) => a.m < b.m ? -1 : 1);
+  await Promise.all(fees.map(async x => {
+    x.auto = !x.n; if (x.n) return;
+    const a = `${x.m.slice(0, 4)}-${x.m.slice(4)}-01`, nx = monthAdd(x.m, 1), { data, error } = await sb.from("ecount_sales").select("qty").eq("item_code", N3PL_CODE).gte("sale_date", a).lt("sale_date", `${nx.slice(0, 4)}-${nx.slice(4)}-01`).limit(1000);
+    if (error) throw error;
+    x.n = Math.max((data || []).reduce((t, r) => t + Number(r.qty || 0), 0), dashCount[x.m] || 0);   // 이카운트 수집이 밀렸으면 대시보드 건수 사용
+  }));
+  const ok = fees.filter(x => x.n > 0); ok.forEach(x => { x.unit = x.fee / x.n; });
+  // 그 달 이용료가 있으면 실제 단가, 없으면 그 이전 가장 최근 달의 단가(추정)
+  const of = day => { const m = day.slice(0, 6), hit = ok.filter(x => x.m <= m).pop(); return hit ? { ...hit, est: hit.m !== m } : null; };
+  return { fees: ok, of, has: m => fees.some(x => x.m === m) };
+};
+// 월이 바뀌었는데 전월 이용료가 없으면 입력칸을, 있으면 적용 중인 건당 원가를 보여줌. day = YYYYMMDD
+const draw3pl = async (host, day, after) => {
+  if (!host) return;
+  const token = host._t = {};
+  try {
+    const F = await load3pl(); if (host._t !== token) return;
+    const m = day.slice(0, 6), prev = monthAdd(m, -1), u = F.of(day), won = x => Math.round(x).toLocaleString() + "원";
+    const link = `<a href="#/naver-ecount/t/n3pl">이용료 보기·수정</a>`;
+    const line = u ? `N배송 택배 원가: 건당 <b>${won(u.unit)}</b> (${monthLabel(u.m)} 3PL 이용료 ${won(u.fee)} ÷ ${u.n.toLocaleString()}건)${u.est ? ` · ${monthLabel(m)} 이용료를 입력하기 전까지 쓰는 추정값` : ""}` : "";
+    const need = F.fees.length && prev >= F.fees[0].m && !F.has(prev) && !F.has(m);
+    if (!need) { host.innerHTML = line ? `<p class="mut" style="margin:0 0 12px;font-size:13px">${line} · ${link}</p>` : ""; return; }
+    host.innerHTML = `<div role="alert" style="background:#fff4e5;color:#8a4b00;border:1px solid #f3c98b;border-radius:10px;padding:12px 14px;margin:0 0 14px;font-size:13.5px">
+      <b>${monthLabel(prev)} N배송 3PL 이용료를 입력해 주세요</b>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><input id="n3fee" inputmode="numeric" placeholder="예: 12,165,436" aria-label="${monthLabel(prev)} N배송 3PL 이용료" style="width:170px;margin:0;text-align:right"> 원 <button class="btn sm" type="button" id="n3save">저장</button></div>
+      <div>아직 청구 전이면 비워 두고 그대로 진행하세요. ${line}</div></div>`;
+    const inp = host.querySelector("#n3fee"), btn = host.querySelector("#n3save");
+    inp.oninput = () => { const v = inp.value.replace(/\D/g, ""); inp.value = v ? Number(v).toLocaleString() : ""; };
+    inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); btn.click(); } };
+    btn.onclick = async () => {
+      const fee = toNum(inp.value); if (!fee) return toast("이용료 금액을 입력하세요.", true);
+      btn.disabled = true;
+      const { error } = await sb.from("lookup").upsert({ ns: N3PL, k: prev, v: [String(fee), ""] });
+      if (error) { btn.disabled = false; return toast("저장하지 못했습니다: " + error.message, true); }
+      toast(`${monthLabel(prev)} N배송 3PL 이용료를 저장했습니다.`); if (after) after(); else draw3pl(host, day);
+    };
+  } catch (e) { if (host._t === token) host.innerHTML = `<p class="mut" style="margin:0 0 12px">N배송 3PL 이용료를 불러오지 못했습니다: ${esc(e.message || e)}</p>`; }
+};
+const todayKey = () => { const d = new Date(); return "" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); };
 // 매출 대시보드: 매출처(플레이오토·로켓그로스)별로 따로 저장된 하루 집계를 날짜별로 합침 → { rows, sources, feeIn }
 const loadSales = async n => {
   const src = PLUGINS.filter(p => p.dashSource), got = await Promise.all(src.map(p => fetchRecent(`${p.id}/sales`, n))), by = new Map();
   got.forEach((rows, i) => rows.forEach(r => { const v = r.v && r.v[0]; if (v && Array.isArray(v.sales)) { if (!by.has(r.k)) by.set(r.k, []); by.get(r.k).push({ i, v }); } }));
   const costed = v => v.sales.some(x => x.length > 5);
+  const cnt = {}; for (const [k, list] of by) for (const x of list) for (const s of x.v.ship || []) cnt[k.slice(0, 6)] = (cnt[k.slice(0, 6)] || 0) + n3plCount(src[x.i], s);
+  const F = await load3pl(cnt);
+  const shipOf = (k, x) => (x.v.ship || []).map(s => {   // N배송 택배비 원가 = 건수 × 건당 원가
+    const n = n3plCount(src[x.i], s), u = n && F.of(k); return s.length < 4 ? s : [s[0], s[1], s[2], Math.round(s[3] + (u ? n * u.unit : 0))];
+  });
   const rows = [...by].map(([k, list]) => {
     const cost = list.every(x => costed(x.v) || !x.v.sales.length);   // 원가가 저장되지 않은 매출처가 섞인 날은 순수익을 계산하지 않음(원가 0으로 부풀려지지 않게)
-    return { k, v: [{ sales: list.flatMap(x => cost ? x.v.sales : x.v.sales.map(s => s.slice(0, 5))), ship: list.flatMap(x => x.v.ship || []) }] };
+    return { k, v: [{ sales: list.flatMap(x => cost ? x.v.sales : x.v.sales.map(s => s.slice(0, 5))), ship: list.flatMap(x => shipOf(k, x)) }] };
   });
   return { rows, feeIn: src.flatMap(p => p.dashSource.feeIn || []), sources: src.map((p, i) => ({ id: p.id, label: p.dashSource.label, daily: p.dashSource.daily !== false, days: got[i].map(r => r.k) })) };
 };
@@ -45,7 +99,7 @@ const statsFromOut = (p, r, maps, master) => {
   const sale = new Map(), ship = new Map(), noCost = new Map();
   for (const x of r.out) {
     const code = String(x[10] ?? "").trim(), shop = d.shop || r.shops[x[2]], q = Number(x[12]) || 0, amt = (Number(x[15]) || 0) + (Number(x[16]) || 0), u = cost(code);
-    if (shipCode && code === shipCode) { const e = ship.get(shop) || [shop, 0, 0, 0]; e[1] += q; e[2] += amt; e[3] += q * u; ship.set(shop, e); continue; }
+    if (shipCode && code === shipCode) { const e = ship.get(shop) || [shop, 0, 0, 0, 0]; e[1] += q; e[2] += amt; if (d.n3pl) e[4] += q; else e[3] += q * u; ship.set(shop, e); continue; }
     const k = shop + "\u0000" + code, nm = String(x[11] || (master[code] || [])[0] || (d.nameOf && d.nameOf(code, maps)) || code);
     let e = sale.get(k); if (!e) sale.set(k, e = [shop, code, nm, 0, 0, 0, 0]);
     e[3] += q; e[4] += amt; e[5] += q * u; if (!u) { e[6] = 1; noCost.set(code, nm); }
@@ -328,9 +382,10 @@ function runView(p) {
       <div class="step"><div class="no">1</div><div style="flex:1">${inputs.map(i => `<h4>${esc(i.label)}</h4>
         <label class="drop" data-for="in_${i.id}"><input type="file" id="in_${i.id}" accept=".xls,.xlsx,.csv" ${i.multiple ? "multiple" : ""}><b>파일을 여기에 끌어놓거나 클릭해서 선택</b><span class="fn">선택된 파일 없음</span></label>
         ${i.password ? `<div class="filepw"><input type="password" id="pw_${i.id}" class="pwin" placeholder="🔒 엑셀 비밀번호 (걸려 있으면 입력)" autocomplete="new-password" value="${esc(PW[p.id + "/" + i.id] || "")}"></div>` : ""}`).join('<div style="height:12px"></div>')}</div></div>
-      <div class="step"><div class="no">2</div><div><h4>${esc(p.dateLabel || "정산 날짜")}</h4><input type="date" id="date" value="${today}"><div class="hint">${esc(p.dateHint || "이카운트 일자와 파일명에 사용돼요")}</div></div></div>
+      <div class="step"><div class="no">2</div><div><h4>${esc(p.dateLabel || "정산 날짜")}</h4><input type="date" id="date" value="${today}"><div class="hint">${esc(p.dateHint || "이카운트 일자와 파일명에 사용돼요")}</div>${p.dashSource && p.dashSource.n3pl ? `<div id="n3pl" style="margin-top:10px"></div>` : ""}</div></div>
       <div class="step" style="align-items:center"><div class="no">3</div><div style="flex:1"><h4 style="margin:0">변환하기</h4></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="go" class="pri" style="height:40px;padding:0 22px">변환하기 (엑셀)</button><button id="goec" class="pri" style="height:40px;padding:0 22px;background:#059669;border-color:#059669" title="이카운트 웹 자료올리기 화면에 붙여넣을 수 있게 복사해요">변환하기 (이카운트)</button></div></div>
     </div><div id="res">${prev ? prev.html : ""}</div>${p.dashboard ? "" : `<div id="dash"></div>`}</div><div class="runrail"><div id="meta" class="metawrap"></div></div></div>`);
+  if ($("#n3pl")) { const f = () => { const d = $("#date").value.replace(/-/g, ""); if (d.length === 8) draw3pl($("#n3pl"), d); }; $("#date").addEventListener("change", f); f(); }
   document.querySelectorAll(".drop").forEach(d => {   // 파일 끌어놓기 + 선택한 파일 이름 표시
     const inp = d.querySelector("input"), fn = d.querySelector(".fn");
     const show = () => { const n = [...inp.files].map(f => f.name); fn.textContent = n.length ? n.join(", ") : "선택된 파일 없음"; d.classList.toggle("has", n.length > 0); };
@@ -678,7 +733,8 @@ async function tableView(p, t, q) {
 // ---------- 대시보드 (변환 없이 언제든 열람) ----------
 const dashUploads = () => `<select aria-label="매출 파일 업로드" style="width:auto" onchange="if(this.value)location.hash=this.value"><option value="">매출 파일 업로드…</option>${PLUGINS.filter(x => x.dashSource).map(x => `<option value="#/${x.id}/run">${esc(x.dashSource.label)}</option>`).join("")}</select>`;
 function dashView(p, focus) {
-  shell("sales-dash", `<div class="ph"><div><h1>매출 대시보드</h1></div><div class="act">${dashUploads()}</div></div><div id="dash"><div class="card mut">불러오는 중...</div></div>`);
+  shell("sales-dash", `<div class="ph"><div><h1>매출 대시보드</h1></div><div class="act">${dashUploads()}</div></div><div id="n3pl"></div><div id="dash"><div class="card mut">불러오는 중...</div></div>`);
+  draw3pl($("#n3pl"), todayKey(), () => dashView(p, focus));
   showDash(p, focus);
 }
 
