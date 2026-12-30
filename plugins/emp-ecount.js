@@ -37,7 +37,7 @@
       { label: "품목매칭등록", ns: "products", inline: { kind: "pick", master: { ns: "master" } } },
       { label: "특별매칭등록", ns: "sets", inline: { kind: "set", items: "products" }, when: /[+＋]|세트|set\b|\bset/i, solo: isMulti },
     ],
-    dashSource: { label: "플레이오토" },
+    dashSource: { label: "플레이오토", n3pl: true },
     dashboard: true,   // 왼쪽 메뉴에 별도 [대시보드] 메뉴 표시 (정산 파일 없이도 열람)
     weekStartDay: 5,   // 주간 매출 기준: 금요일(5) ~ 목요일
     dashRates: { ns: "customers", index: 2 },   // 대시보드 수수료율: [DB]거래처 v[2] (판매자ID별칭 → %)
@@ -147,7 +147,8 @@
         }
         for (const g of agg.values()) {
           const [code, fb] = g.wh === SHIP.NAVER_WH ? SHIP.NAVER : SHIP.DEFAULT;
-          const sh = shipStat.get(g.seller) || [g.seller, 0, 0, 0]; sh[1] += g.n; sh[2] += g.fee * g.n; sh[3] += g.n * unitCost(code); shipStat.set(g.seller, sh);
+          const sh = shipStat.get(g.seller) || [g.seller, 0, 0, 0, 0]; sh[1] += g.n; sh[2] += g.fee * g.n; if (code === SHIP.NAVER[0]) sh[4] += g.n; else sh[3] += g.n * unitCost(code);   // N배송 건수(sh[4])의 원가는 월 3PL 이용료 ÷ 건수로 대시보드에서 계산
+          shipStat.set(g.seller, sh);
           const nm = (maps.master && maps.master[code] && maps.master[code][0]) || fb;   // 이름은 [DB]품목코드 기준
           res.push(mk(g.cu, g.wh, [code, nm], g.n, g.fee * g.n, g.fee));   // 단가=건당 금액, 금액=단가×수량
         }

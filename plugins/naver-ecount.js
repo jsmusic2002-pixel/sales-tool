@@ -43,7 +43,7 @@
     ],
     outputName: d => `${d}_네이버N배송_이카운트웹자료올리기.xlsx`,
     errorLinks: [{ label: "품목매칭등록", ns: "options", inline: { kind: "pick", master: { plugin: "emp-ecount", ns: "master" } } }, { label: "1+1분리등록", ns: "sets", when: /1\s*\+\s*1/ }],
-    dashSource: { label: "네이버(N배송)", fromOut: true, ship: "02096", daily: false, rateOf: Object.fromEntries(STORES.map(t => [t.dash, t.alias])) },   // 공통 > 매출 대시보드 집계: 이카운트 결과 행(부가세 포함 금액)을 그대로 사용
+    dashSource: { label: "네이버(N배송)", fromOut: true, ship: "02096", n3pl: true, daily: false, rateOf: Object.fromEntries(STORES.map(t => [t.dash, t.alias])) },   // 공통 > 매출 대시보드 집계: 이카운트 결과 행(부가세 포함 금액)을 그대로 사용
     runLabel: "네이버 파일 업로드",
     dbLabel: "DB관리",
     tables: [
@@ -59,6 +59,8 @@
       { ns: "customers", title: "[DB]거래처", fields: [{ l: "판매자ID별칭" }, { l: "거래처코드" }, { l: "담당자" }],
         seed: STORES.map(t => [t.alias, t.code, t.mgr]),
         note: "스토어별 거래처코드·담당자입니다. 판매자ID별칭은 플레이오토의 이름과 같게 두고 코드만 수정하세요." },
+      { ns: "n3pl", title: "[설정]N배송 3PL 이용료", fields: [{ l: "월 (예: 202611)" }, { l: "이용료(원)" }, { l: "택배 건수 (비우면 자동)" }],
+        note: "매월 청구되는 N배송 3PL 이용료입니다. 이용료 ÷ 그 달의 N배송 택배 건수 = 건당 원가로, 매출 대시보드의 스마트스토어 순수익에서 빠집니다. 건수는 이카운트에 입력된 택배비(CJ대한통운/오네) 수량으로 자동 계산되며, 직접 정하고 싶을 때만 입력하세요. 아직 이용료를 입력하지 않은 달은 가장 최근 달의 건당 원가로 추정합니다." },
       { ns: "settings", title: "[설정]기본값", fields: [{ l: "항목" }, { l: "값" }], seed: SETTINGS,
         pick: { plugin: "emp-ecount", ns: "master", fill: {} },
         picks: [{ label: "택배비 품목 변경 (선택하면 택배비 품목코드·품목명이 함께 저장됩니다)", save: { "택배비 품목코드": "k", "택배비 품목명": "v0" } }],
